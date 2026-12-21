@@ -6,7 +6,7 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 
 ## Progress
 
-7/10 goals complete (70%)
+8/10 goals complete (80%)
 
 - [x] 1. `Html` type and components
 - [x] 2. Panic-free handlers
@@ -15,7 +15,7 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 - [x] 5. Sessions and CSRF
 - [x] 6. Security headers by default
 - [x] 7. Static assets
-- [ ] 8. Browser runtime
+- [x] 8. Browser runtime
 - [ ] 9. Islands
 - [ ] 10. Guide and release
 
@@ -58,7 +58,18 @@ Content-hashed file names, `Cache-Control: immutable`, `ETag`, and gzip at level
 
 ### 8. Browser runtime
 
-One small, audited script, a few kilobytes at most, that swaps HTML fragments into the page from attributes, follows same-site links without a full reload, prefetches on hover, and animates with View Transitions. Apps write no JavaScript, and nothing else may run beside the runtime.
+`rattle.js`, about 4 KB and 1.5 KB gzipped, is the only script a page needs, and pages work without it. It reads attributes, so a handler sends HTML and writes no JavaScript:
+
+| Attribute | Effect |
+|---|---|
+| `data-get="/url"`, `data-post="/url"` | On click, fetch the URL and swap the HTML in. |
+| `data-target="#id"` | Swap into that element, not the one clicked. On a `<form>`, submit it with `fetch`. |
+| `data-swap="outer"` | Replace the target itself, not its content. |
+| `data-boost` | Same-site links inside follow with `fetch` and swap the body, keep history, and prefetch on hover. `data-no-boost` opts a part out. |
+
+Swaps run inside View Transitions where the browser has them. HTML goes in only through a Trusted Types policy named `rattle`, and the CSP allows no other, so no other script can write HTML into the page. Fetches send `X-Rattle: 1` for a fragment and `X-Rattle: page` for a page; `web::is_fragment(&headers)` lets one handler answer both. A failure raises a `rattle:error` event, and a failed page load falls back to a normal one.
+
+`scripts/test_runtime.sh` tests the runtime in jsdom (Node 20 or later).
 
 ### 9. Islands
 
@@ -78,6 +89,7 @@ A step-by-step guide that builds a real app, written so an AI agent can follow i
 - `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`.
 - `router(state)`: a `Router` that refuses cross-site posts.
 - `redirect(path)`: `303 See Other` to a path on this site only.
+- `Assets::add_runtime` adds `rattle.js`; `is_fragment(&headers)` tells a fragment request from a page.
 
 ### Forms and sessions
 

@@ -16,6 +16,7 @@ mod assets;
 mod headers;
 mod html;
 mod response;
+mod runtime;
 mod session;
 mod stream;
 
@@ -23,6 +24,7 @@ pub use assets::{Asset, Assets};
 pub use headers::{secure, CONTENT_SECURITY_POLICY, PAGE_HEADERS};
 pub use html::{escape_attribute, escape_text, Html};
 pub use response::redirect;
+pub use runtime::{is_fragment, RUNTIME_JS, RUNTIME_NAME};
 pub use session::{Sessions, MIN_KEY_BYTES};
 pub use stream::stream;
 

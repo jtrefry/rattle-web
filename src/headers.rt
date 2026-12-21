@@ -10,7 +10,7 @@ use axum::http::Response;
 /// DOM sink that takes script.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self'; \
 img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
-form-action 'self'; require-trusted-types-for 'script'";
+form-action 'self'; require-trusted-types-for 'script'; trusted-types rattle";
 
 /// Headers set on every page, as (name, value).
 pub const PAGE_HEADERS: [(&str, &str); 5] = [

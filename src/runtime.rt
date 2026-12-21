@@ -1,0 +1,192 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! The browser runtime: the only script a page needs.
+
+use axum::http::HeaderMap;
+
+use crate::assets::Assets;
+
+/// Name the runtime is added under by [`Assets::add_runtime`].
+pub const RUNTIME_NAME: &str = "rattle.js";
+
+/// Whether a request came from the runtime asking for a fragment, so the
+/// handler can answer with just that part of the page.
+pub fn is_fragment(headers: &HeaderMap) -> bool {
+    headers.get("x-rattle") == Some("1")
+}
+
+impl Assets {
+    /// Add the browser runtime as `rattle.js`. Load it in the page head with
+    /// `<script src=... defer>`.
+    pub fn add_runtime(&mut self) {
+        self.add(RUNTIME_NAME, RUNTIME_JS.as_bytes().to_vec());
+    }
+}
+
+/// The runtime. It swaps HTML fragments from `data-get`, `data-post`, and
+/// forms with `data-target`, follows same-site links under `data-boost`
+/// without a full reload, prefetches them on hover, animates with View
+/// Transitions, and writes HTML only through a Trusted Types policy.
+/// `scripts/test_runtime.sh` tests it in jsdom.
+pub const RUNTIME_JS: &str = r#"// rattle.js. Copyright 2026 James Trefry. MIT License.
+(() => {
+  "use strict";
+  const types = window.trustedTypes;
+  const policy = types && types.createPolicy ? types.createPolicy("rattle", { createHTML: (text) => text }) : null;
+  const html = (text) => (policy ? policy.createHTML(text) : text);
+  const fresh = 10000;
+  const cache = new Map();
+
+  const sameOrigin = (url) => {
+    try {
+      return new URL(url, location.href).origin === location.origin;
+    } catch (error) {
+      return false;
+    }
+  };
+
+  const transition = (update) => (document.startViewTransition ? document.startViewTransition(update) : update());
+
+  async function request(url, init, kind) {
+    const response = await fetch(url, Object.assign({ credentials: "same-origin", headers: { "X-Rattle": kind } }, init));
+    if (!(response.headers.get("content-type") || "").startsWith("text/html")) {
+      throw new Error("not html");
+    }
+    return { url: response.url || url, text: await response.text() };
+  }
+
+  function page(url) {
+    const hit = cache.get(url);
+    if (hit && Date.now() - hit.at < fresh) {
+      return hit.promise;
+    }
+    const promise = request(url, {}, "page");
+    cache.set(url, { at: Date.now(), promise });
+    promise.catch(() => cache.delete(url));
+    return promise;
+  }
+
+  async function navigate(url, push) {
+    try {
+      const loaded = await page(url);
+      cache.delete(url);
+      const next = new DOMParser().parseFromString(html(loaded.text), "text/html");
+      transition(() => {
+        document.title = next.title;
+        document.body.replaceWith(document.adoptNode(next.body));
+      });
+      if (push) {
+        history.pushState({ rattle: true }, "", loaded.url);
+        window.scrollTo(0, 0);
+      }
+    } catch (error) {
+      location.assign(url);
+    }
+  }
+
+  async function fragment(source, method, url, body) {
+    const mode = source.getAttribute("data-swap") || "inner";
+    source.setAttribute("aria-busy", "true");
+    try {
+      const selector = source.getAttribute("data-target");
+      const target = selector ? document.querySelector(selector) : source;
+      if (!target) {
+        throw new Error("no target");
+      }
+      const loaded = await request(url, { method, body }, "1");
+      transition(() => {
+        if (mode === "outer") {
+          target.outerHTML = html(loaded.text);
+        } else {
+          target.innerHTML = html(loaded.text);
+        }
+      });
+    } catch (error) {
+      source.dispatchEvent(new CustomEvent("rattle:error", { bubbles: true, detail: { url } }));
+    } finally {
+      source.removeAttribute("aria-busy");
+    }
+  }
+
+  function boosted(link) {
+    return (
+      link.closest("[data-boost]") &&
+      !link.closest("[data-no-boost]") &&
+      sameOrigin(link.href) &&
+      !link.target &&
+      !link.hasAttribute("download") &&
+      !(link.hash && link.pathname === location.pathname && link.search === location.search)
+    );
+  }
+
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    const action = event.target.closest("[data-get],[data-post]");
+    if (action) {
+      event.preventDefault();
+      const post = action.hasAttribute("data-post");
+      fragment(action, post ? "POST" : "GET", action.getAttribute(post ? "data-post" : "data-get"), null);
+      return;
+    }
+    const link = event.target.closest("a[href]");
+    if (link && boosted(link)) {
+      event.preventDefault();
+      navigate(link.href, true);
+    }
+  });
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!form.hasAttribute("data-target")) {
+      return;
+    }
+    event.preventDefault();
+    const method = (form.getAttribute("method") || "get").toUpperCase();
+    const fields = new URLSearchParams(new FormData(form));
+    if (method === "GET") {
+      fragment(form, "GET", form.action.split("?")[0] + "?" + fields, null);
+    } else {
+      fragment(form, method, form.action, fields);
+    }
+  });
+
+  document.addEventListener("pointerover", (event) => {
+    const link = event.target.closest && event.target.closest("a[href]");
+    if (link && boosted(link)) {
+      page(link.href).catch(() => {});
+    }
+  });
+
+  window.addEventListener("popstate", () => navigate(location.href, false));
+})();
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_runtime_is_small_and_served_gzipped() {
+        assert!(RUNTIME_JS.len() < 5000, "{} bytes", RUNTIME_JS.len());
+        let mut assets = Assets::new("/assets");
+        assets.add_runtime();
+        let path = assets.path(RUNTIME_NAME).unwrap();
+        let asset = assets.get(path.rsplit('/').next().unwrap()).unwrap();
+        assert_eq!(asset.content_type, "text/javascript; charset=utf-8");
+        assert!(asset.gzip.as_ref().unwrap().len() < 1600);
+    }
+
+    #[test]
+    fn fragment_requests_are_recognized() {
+        let mut headers = HeaderMap::new();
+        assert!(!is_fragment(&headers));
+        headers.append("X-Rattle", "page").unwrap();
+        assert!(!is_fragment(&headers));
+        let mut fragment = HeaderMap::new();
+        fragment.append("X-Rattle", "1").unwrap();
+        assert!(is_fragment(&fragment));
+    }
+}
