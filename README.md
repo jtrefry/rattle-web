@@ -6,10 +6,10 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 
 ## Progress
 
-4/10 goals complete (40%)
+5/10 goals complete (50%)
 
 - [x] 1. `Html` type and components
-- [ ] 2. Panic-free handlers
+- [x] 2. Panic-free handlers
 - [x] 3. Streamed pages
 - [ ] 4. Forms and cookies
 - [ ] 5. Sessions and CSRF
@@ -34,7 +34,7 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 
 ### 2. Panic-free handlers
 
-In Rattle a panic aborts the whole process, so one bad handler takes the server down for every user. Find out whether handlers can be required to prove `#[never_panics]`, and what that costs to write. If it is practical, the router accepts only proved handlers. If not, run a worker per core that restarts on a crash.
+In Rattle a panic aborts the whole process, so one bad handler takes the server down for every user. Mark each handler and component `#[never_panics]`, and the compiler proves it cannot panic or refuses to build it. Every `Html` method is marked and proved, so a page built from them qualifies. Rattle does not let a trait require the mark, so the router cannot insist on it: the mark goes on each handler, where a reviewer or a search for `never_panics` can see it. Rattle cannot start processes, so a crash is left to the platform to restart, as Cloud Run and systemd do.
 
 ### 3. Streamed pages
 
@@ -70,7 +70,7 @@ A step-by-step guide that builds a real app, written so an AI agent can follow i
 
 ## Public API
 
-- `Html`, with `text`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` attributes are left out.
+- `Html`, every method proved `#[never_panics]`, with `text`, `number`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` attributes are left out.
 - `IntoResponse` for `Html`, with `text/html` and the security headers.
 - `stream(sections)` for a page sent section by section.
 - `secure(response)`, `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
@@ -102,6 +102,35 @@ let assets = Assets::load_dir("/assets", Path::new("public"))?;
 let app = App { css: assets.path("app.css").unwrap_or_default(), db };
 let router = assets.route(Router::from_state(app).get("/", tasks));
 ```
+
+### Handlers that never panic
+
+```rust
+#[never_panics]
+fn task(State(app): State<App>, Path(id): Path<String>) -> Html {
+    let mut page = Html::new();
+    page.element("main", &[("data-id", id.as_str())], |main| {
+        for title in &app.titles {
+            main.element_text("h2", &[], title);
+        }
+        main.number(i64::try_from(app.titles.len()).unwrap_or(i64::MAX));
+    });
+    page
+}
+```
+
+If a marked function could panic, the build fails with "`task` has goals that proofs/ doesn't answer". The usual causes and fixes:
+
+| Cause | Use instead |
+|---|---|
+| `items[i]`, `&text[a..b]` | `items.get(i)`, `text.get(a..b)` |
+| `a + b`, `a - b`, `a * b` | `saturating_add`, `checked_sub`, `checked_mul` |
+| `a / b`, `a % b` | `checked_div`, `checked_rem` |
+| `format!`, `to_string` | `Html::number`, `Html::text`, `String::from` |
+| `x -= 1` inside `while x > 0` | `x = x.saturating_sub(1)` |
+| `unwrap`, `expect` | `unwrap_or`, `match`, `if let` |
+
+Loops, `push`, `clone`, `get`, iterator adaptors such as `filter` and `count`, and calls to closures all prove without help.
 
 Components are plain functions that write into a `&mut Html`, so a page renders into one buffer with no tree in between. Every page gets a strict CSP with Trusted Types, `nosniff`, `frame-ancestors 'none'`, a referrer policy, and COOP. Set a header again by name after the page is built to change it.
 
