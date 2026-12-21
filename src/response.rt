@@ -21,6 +21,20 @@ impl IntoResponse for Html {
     }
 }
 
+/// `303 See Other` to `location`, for sending a browser on after a form
+/// post. Only a path on this site is followed: a value that does not start
+/// with one `/`, such as `//evil.test` or `https://evil.test`, goes to `/`,
+/// so a link cannot turn the app into an open redirect.
+pub fn redirect(location: &str) -> Response {
+    let safe = location.starts_with('/')
+        && !location.starts_with("//")
+        && !location.starts_with("/\\")
+        && location.chars().all(|c| !c.is_control());
+    let mut response = Response::new(StatusCode::from_u16(303).unwrap_or(StatusCode::OK), Vec::new());
+    response.set_header("Location", if safe { location } else { "/" });
+    response
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,6 +52,16 @@ mod tests {
             main.number(i64::try_from(titles.len()).unwrap_or(i64::MAX));
         });
         page
+    }
+
+    #[test]
+    fn redirects_stay_on_this_site() {
+        let response = redirect("/tasks?done=1");
+        assert_eq!(response.status().as_u16(), 303);
+        assert_eq!(response.headers().get("location"), Some("/tasks?done=1"));
+        for unsafe_target in ["//evil.test", "https://evil.test", "/\\evil.test", "evil", "", "/a\r\nSet-Cookie: x"] {
+            assert_eq!(redirect(unsafe_target).headers().get("location"), Some("/"), "{unsafe_target:?}");
+        }
     }
 
     #[test]

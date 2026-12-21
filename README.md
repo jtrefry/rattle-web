@@ -6,13 +6,13 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 
 ## Progress
 
-5/10 goals complete (50%)
+7/10 goals complete (70%)
 
 - [x] 1. `Html` type and components
 - [x] 2. Panic-free handlers
 - [x] 3. Streamed pages
-- [ ] 4. Forms and cookies
-- [ ] 5. Sessions and CSRF
+- [x] 4. Forms and cookies
+- [x] 5. Sessions and CSRF
 - [x] 6. Security headers by default
 - [x] 7. Static assets
 - [ ] 8. Browser runtime
@@ -42,11 +42,11 @@ Send the head and page shell at once, then each slow section as it is ready, usi
 
 ### 4. Forms and cookies
 
-A typed form extractor with `#[derive(FromForm)]` and the same path errors as JSON, plus cookie parsing in `rattle-http`. Forms work without JavaScript.
+`Form<T>` with `#[derive(FromForm)]` and the `Cookies` extractor in `rattle-axum`, and cookie parsing and `SetCookie` with safe defaults in `rattle-http`. Forms work without JavaScript.
 
 ### 5. Sessions and CSRF
 
-Signed session cookies from `rattle-crypto`'s HMAC, with `HttpOnly`, `Secure`, and `SameSite=Lax`. Unsafe methods check a CSRF token or the origin by default.
+Signed session cookies from `rattle-crypto`'s HMAC, with `HttpOnly`, `Secure`, and `SameSite=Lax`, and an expiry inside the signed value. `web::router` turns on `require_same_origin`, which refuses cross-site requests that change state from the `Sec-Fetch-Site` and `Origin` headers, so forms need no hidden tokens.
 
 ### 6. Security headers by default
 
@@ -75,6 +75,38 @@ A step-by-step guide that builds a real app, written so an AI agent can follow i
 - `stream(sections)` for a page sent section by section.
 - `secure(response)`, `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
 - `Assets`, with `new`, `load_dir`, `add`, `path`, `get`, `respond`, and `route`.
+- `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`.
+- `router(state)`: a `Router` that refuses cross-site posts.
+- `redirect(path)`: `303 See Other` to a path on this site only.
+
+### Forms and sessions
+
+```rust
+#[derive(FromForm)]
+struct Login {
+    email: String,
+    password: String,
+    remember: bool,
+}
+
+fn login(State(app): State<App>, Form(login): Form<Login>) -> Response {
+    let Some(user) = app.users.check(&login.email, &login.password) else {
+        return (StatusCode::UNAUTHORIZED, "wrong email or password").into_response();
+    };
+    let mut response = redirect("/");
+    app.sessions.start(&mut response, &user.id);
+    response
+}
+
+fn home(State(app): State<App>, cookies: Cookies) -> Html {
+    let user = app.sessions.read(&cookies);
+    // ...
+}
+
+let router = web::router(app).post("/login", login).get("/", home);
+```
+
+A session holds one short value, such as a user id, signed with a key of at least 32 bytes. The server stores nothing. A changed, foreign, or expired cookie reads as no session. Keep the key out of the source, and change it to end every session at once.
 
 ```rust
 fn task_row(page: &mut Html, task: &Task) {
