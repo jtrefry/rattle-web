@@ -30,7 +30,7 @@ pub fn redirect(location: &str) -> Response {
         && !location.starts_with("//")
         && !location.starts_with("/\\")
         && location.chars().all(|c| !c.is_control());
-    let mut response = Response::new(StatusCode::from_u16(303).unwrap_or(StatusCode::OK), Vec::new());
+    let mut response = Response::new(StatusCode::SEE_OTHER, Vec::new());
     response.set_header("Location", if safe { location } else { "/" });
     response
 }

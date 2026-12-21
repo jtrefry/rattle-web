@@ -121,7 +121,7 @@ impl Assets {
             return axum::error_response(StatusCode::NOT_FOUND, "not found");
         };
         let mut response = if matches_etag(headers.get("if-none-match"), &asset.etag) {
-            Response::new(StatusCode::from_u16(304).unwrap_or(StatusCode::OK), Vec::new())
+            Response::new(StatusCode::NOT_MODIFIED, Vec::new())
         } else {
             match &asset.gzip {
                 Some(packed) if accepts_gzip(headers.get("accept-encoding")) => {

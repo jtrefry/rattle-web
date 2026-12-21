@@ -1,0 +1,227 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! A task list built with rattle-web. GUIDE.md builds it step by step.
+//!
+//! Run it with `TASKS_SESSION_KEY` set to at least 32 secret bytes:
+//! `TASKS_SESSION_KEY=$(openssl rand -hex 32) bazel run //:tasks`, then open
+//! http://127.0.0.1:3000.
+
+#![dialect(Rust)]
+
+use std::env;
+use std::net::TcpListener;
+use std::path::Path as FilePath;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+
+use axum::http::{HeaderMap, Response, StatusCode};
+use axum::{Cookies, Form, FromForm, IntoResponse, Path, State};
+use json::ToJson;
+use web::{is_fragment, redirect, Assets, Html, Sessions};
+
+#[derive(Clone)]
+struct Task {
+    title: String,
+    done: bool,
+}
+
+#[derive(Clone)]
+struct App {
+    tasks: Arc<Mutex<Vec<Task>>>,
+    sessions: Sessions,
+    /// Stylesheet and script tags, written once at start.
+    head: Html,
+}
+
+/// The island's props.
+#[derive(ToJson)]
+struct Counts {
+    open: usize,
+    done: usize,
+}
+
+#[derive(FromForm)]
+struct NewTask {
+    title: String,
+}
+
+#[derive(FromForm)]
+struct SignIn {
+    name: String,
+}
+
+/// One task. Proved never to panic.
+#[never_panics]
+fn task_item(list: &mut Html, id: usize, task: &Task) {
+    let id = i64::try_from(id).unwrap_or(i64::MAX);
+    let mut toggle = String::from("/tasks/");
+    toggle.push_str(Html::new().number(id).as_str());
+    toggle.push_str("/toggle");
+    list.element("li", &[("class", if task.done { "done" } else { "open" })], |item| {
+        item.element_text("span", &[], &task.title);
+        item.element("form", &[("method", "post"), ("action", toggle.as_str()), ("data-target", "#tasks"), ("data-swap", "outer")], |form| {
+            form.element_text("button", &[], if task.done { "Reopen" } else { "Done" });
+        });
+    });
+}
+
+/// The list, with its island. Swapped in whole after every change.
+fn task_list(tasks: &[Task]) -> Html {
+    let done = tasks.iter().filter(|task| task.done).count();
+    let counts = Counts { open: tasks.len().saturating_sub(done), done };
+    let mut out = Html::new();
+    out.element("section", &[("id", "tasks")], |section| {
+        section.island("task-count", &counts, |fallback| {
+            fallback.number(i64::try_from(done).unwrap_or(0)).text(" done");
+        });
+        section.element("ul", &[], |list| {
+            for (id, task) in tasks.iter().enumerate() {
+                task_item(list, id, task);
+            }
+        });
+    });
+    out
+}
+
+fn tasks(app: &App) -> Vec<Task> {
+    match app.tasks.lock() {
+        Ok(tasks) => tasks.clone(),
+        Err(poisoned) => poisoned.into_inner().clone(),
+    }
+}
+
+fn home(State(app): State<App>, cookies: Cookies) -> Html {
+    let name = app.sessions.read(&cookies);
+    let mut page = Html::new();
+    page.doctype().element("html", &[("lang", "en")], |html| {
+        html.element("head", &[], |head| {
+            head.element_text("title", &[], "Tasks").append(&app.head);
+        });
+        html.element("body", &[("data-boost", "")], |body| {
+            body.element_text("h1", &[], "Tasks");
+            match &name {
+                Some(name) => {
+                    body.element("p", &[], |p| {
+                        p.text("Signed in as ").element_text("strong", &[], name).text(". ");
+                        p.element("form", &[("method", "post"), ("action", "/sign-out")], |form| {
+                            form.element_text("button", &[], "Sign out");
+                        });
+                    });
+                }
+                None => {
+                    body.element("form", &[("method", "post"), ("action", "/sign-in")], |form| {
+                        form.void("input", &[("name", "name"), ("placeholder", "Your name"), ("required", "")]);
+                        form.element_text("button", &[], "Sign in");
+                    });
+                }
+            }
+            body.element("form", &[("method", "post"), ("action", "/tasks"), ("data-target", "#tasks"), ("data-swap", "outer")], |form| {
+                form.void("input", &[("name", "title"), ("placeholder", "New task"), ("required", "")]);
+                form.element_text("button", &[], "Add");
+            });
+            body.append(&task_list(&tasks(&app)));
+        });
+    });
+    page
+}
+
+/// After a change: the list for the runtime, or a redirect for a plain form.
+fn changed(app: &App, headers: &HeaderMap) -> Response {
+    if is_fragment(headers) {
+        task_list(&tasks(app)).into_response()
+    } else {
+        redirect("/")
+    }
+}
+
+fn add(State(app): State<App>, headers: HeaderMap, Form(new): Form<NewTask>) -> Response {
+    let title = new.title.trim();
+    if title.is_empty() || title.len() > 200 {
+        return (StatusCode::UNPROCESSABLE_ENTITY, "a title is 1 to 200 characters").into_response();
+    }
+    if let Ok(mut tasks) = app.tasks.lock() {
+        tasks.push(Task { title: title.to_string(), done: false });
+    }
+    changed(&app, &headers)
+}
+
+fn toggle(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    if let (Ok(id), Ok(mut tasks)) = (id.parse::<usize>(), app.tasks.lock()) {
+        if let Some(task) = tasks.get_mut(id) {
+            task.done = !task.done;
+        }
+    }
+    changed(&app, &headers)
+}
+
+fn sign_in(State(app): State<App>, Form(form): Form<SignIn>) -> Response {
+    let mut response = redirect("/");
+    let name: String = form.name.trim().chars().take(40).collect();
+    if !name.is_empty() {
+        app.sessions.start(&mut response, &name);
+    }
+    response
+}
+
+fn sign_out(State(app): State<App>) -> Response {
+    let mut response = redirect("/");
+    app.sessions.end(&mut response);
+    response
+}
+
+fn main() -> ExitCode {
+    let Ok(key) = env::var("TASKS_SESSION_KEY") else {
+        eprintln!("tasks: set TASKS_SESSION_KEY to at least 32 secret bytes");
+        return ExitCode::FAILURE;
+    };
+    let sessions = match Sessions::new(key.as_bytes()) {
+        Ok(sessions) => sessions.cookie_name("tasks"),
+        Err(why) => {
+            eprintln!("tasks: {why}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let assets_dir = env::var("TASKS_ASSETS").unwrap_or_else(|_| "examples/tasks/assets".to_string());
+    let mut assets = match Assets::load_dir("/assets", FilePath::new(&assets_dir)) {
+        Ok(assets) => assets,
+        Err(error) => {
+            eprintln!("tasks: cannot read {assets_dir}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    assets.add_runtime();
+    let mut head = Html::new();
+    if let Some(css) = assets.path("app.css") {
+        head.void("link", &[("rel", "stylesheet"), ("href", css.as_str())]);
+    }
+    for script in ["rattle.js", "task-count.js"] {
+        if let Some(tag) = assets.script(script) {
+            head.append(&tag);
+        }
+    }
+    let app = App { tasks: Arc::new(Mutex::new(Vec::new())), sessions, head };
+    let router = web::router(app)
+        .get("/", home)
+        .post("/tasks", add)
+        .post("/tasks/{id}/toggle", toggle)
+        .post("/sign-in", sign_in)
+        .post("/sign-out", sign_out);
+    let router = assets.route(router);
+    let address = format!("127.0.0.1:{}", env::var("PORT").unwrap_or_else(|_| "3000".to_string()));
+    let listener = match TcpListener::bind(&address) {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("tasks: cannot listen on {address}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("tasks: listening on http://{address}");
+    match axum::serve(listener, router) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("tasks: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
