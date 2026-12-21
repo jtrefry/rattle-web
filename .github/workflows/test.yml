@@ -104,3 +104,11 @@ jobs:
 
       - name: Test
         run: bazel test //... --test_output=errors
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the browser runtime
+        run: scripts/test_runtime.sh
