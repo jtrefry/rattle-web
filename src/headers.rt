@@ -1,0 +1,46 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Security headers every page gets.
+
+use axum::http::Response;
+
+/// Scripts and styles only from this origin, no plugins, no framing, no
+/// `<base>` changes, forms only to this origin, and Trusted Types for every
+/// DOM sink that takes script.
+pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self'; \
+img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
+form-action 'self'; require-trusted-types-for 'script'";
+
+/// Headers set on every page, as (name, value).
+pub const PAGE_HEADERS: [(&str, &str); 5] = [
+    ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+    ("X-Frame-Options", "DENY"),
+];
+
+/// Set [`PAGE_HEADERS`] on `response`. To change one for a page, set that
+/// header again by name after this runs.
+pub fn secure(response: &mut Response) {
+    for (name, value) in PAGE_HEADERS {
+        response.set_header(name, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+
+    #[test]
+    fn secure_sets_every_header_and_can_be_overridden() {
+        let mut response = Response::new(StatusCode::OK, b"x");
+        secure(&mut response);
+        assert_eq!(response.headers().get("x-content-type-options"), Some("nosniff"));
+        assert!(response.headers().get("content-security-policy").unwrap().contains("frame-ancestors 'none'"));
+        response.set_header("Referrer-Policy", "no-referrer");
+        assert_eq!(response.headers().get("referrer-policy"), Some("no-referrer"));
+    }
+}

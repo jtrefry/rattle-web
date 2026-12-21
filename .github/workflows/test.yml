@@ -1,0 +1,106 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out rattle-web
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Check out Rattle
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: rattle-src
+
+      # Libraries are pinned to commits on their main branches. Bump a ref
+      # in the same PR that needs a newer library.
+      - name: Check out rattle-http
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-http
+          ref: 302b92ce132606ebdc25be1c0066263d790a29f3
+          path: rattle-http
+
+      - name: Check out rattle-json
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-json
+          ref: 0637334bcbea389e62dd91abf7fa90124f6af608
+          path: rattle-json
+
+      - name: Check out rattle-crypto
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-crypto
+          ref: 84e2acb3f1fae6ef6785f8ba19818ea0a344d714
+          path: rattle-crypto
+
+      - name: Check out rattle-axum
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-axum
+          ref: 8045b14b1404f7ff562b5dbe674e59b18aa76a86
+          path: rattle-axum
+
+      - name: Check out rattle-gzip
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-gzip
+          ref: 71639b76ae50a216e9e273bfdc677aa99e3c8f5e
+          path: rattle-gzip
+
+      - name: Install Bazelisk
+        env:
+          BAZELISK_SHA256: fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL -o "$HOME/bin/bazel" https://github.com/bazelbuild/bazelisk/releases/download/v1.25.0/bazelisk-linux-amd64
+          echo "${BAZELISK_SHA256}  $HOME/bin/bazel" | sha256sum -c
+          chmod +x "$HOME/bin/bazel"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          "$HOME/bin/bazel" --version
+
+      - name: Install the prebuilt compiler
+        env:
+          COMPILER_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+        run: |
+          mkdir -p rattle-src/rattle/build
+          curl -fsSL -o rattle-src/rattle/build/rattle \
+            https://github.com/jtrefry/rattle-tiny-api/releases/download/rattle-3237c14/rattle
+          echo "${COMPILER_SHA256}  rattle-src/rattle/build/rattle" | sha256sum -c
+          chmod +x rattle-src/rattle/build/rattle
+
+      - name: Lay out sibling clones
+        run: |
+          mkdir -p "$HOME/layout"
+          mv rattle-src "$HOME/layout/rattle"
+          mv rattle-http "$HOME/layout/rattle-http"
+          mv rattle-json "$HOME/layout/rattle-json"
+          mv rattle-crypto "$HOME/layout/rattle-crypto"
+          mv rattle-axum "$HOME/layout/rattle-axum"
+          mv rattle-gzip "$HOME/layout/rattle-gzip"
+          # This checkout is the workspace. Point MODULE paths at the layout.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("MODULE.bazel")
+          text = p.read_text()
+          text = text.replace("../rattle/rattle", str(Path.home() / "layout/rattle/rattle"))
+          text = text.replace("../rattle-http", str(Path.home() / "layout/rattle-http"))
+          text = text.replace("../rattle-json", str(Path.home() / "layout/rattle-json"))
+          text = text.replace("../rattle-crypto", str(Path.home() / "layout/rattle-crypto"))
+          text = text.replace("../rattle-axum", str(Path.home() / "layout/rattle-axum"))
+          text = text.replace("../rattle-gzip", str(Path.home() / "layout/rattle-gzip"))
+          p.write_text(text)
+          PY
+
+      - name: Test
+        run: bazel test //... --test_output=errors

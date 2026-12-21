@@ -1,0 +1,23 @@
+# Copyright 2026 James Trefry
+# SPDX-License-Identifier: MIT
+
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+DEPS = [
+    "@rattle//library/std",
+    "@rattle_axum//:axum",
+    "@rattle_crypto//:crypto",
+    "@rattle_gzip//:gzip",
+    "@rattle_http//:http",
+]
+
+rattle_library(
+    name = "web",
+    deps = DEPS,
+)
+
+rattle_test(
+    name = "web_test",
+    size = "small",
+    crate = ":web",
+)

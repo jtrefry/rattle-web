@@ -1,0 +1,40 @@
+# Copyright 2026 James Trefry
+# SPDX-License-Identifier: MIT
+
+module(name = "rattle_web")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)
+
+bazel_dep(name = "rattle_http")
+local_path_override(
+    module_name = "rattle_http",
+    path = "../rattle-http",
+)
+
+bazel_dep(name = "rattle_json")
+local_path_override(
+    module_name = "rattle_json",
+    path = "../rattle-json",
+)
+
+bazel_dep(name = "rattle_crypto")
+local_path_override(
+    module_name = "rattle_crypto",
+    path = "../rattle-crypto",
+)
+
+bazel_dep(name = "rattle_axum")
+local_path_override(
+    module_name = "rattle_axum",
+    path = "../rattle-axum",
+)
+
+bazel_dep(name = "rattle_gzip")
+local_path_override(
+    module_name = "rattle_gzip",
+    path = "../rattle-gzip",
+)
