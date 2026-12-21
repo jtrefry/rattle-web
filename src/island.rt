@@ -1,0 +1,137 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Islands: Web Components that bring parts of a server-rendered page to
+//! life, loaded as same-origin modules pinned by Subresource Integrity.
+
+use axum::json::{self, ToJson};
+
+use crate::assets::Assets;
+use crate::html::Html;
+
+impl Assets {
+    /// A `<script type="module">` tag for the asset `name`, with its hashed
+    /// path and an `integrity` attribute, so the browser runs only the bytes
+    /// the server hashed. `None` when no such asset was added.
+    pub fn script(&self, name: &str) -> Option<Html> {
+        let path = self.path(name)?;
+        let file = path.rsplit('/').next()?;
+        let asset = self.get(file)?;
+        let mut tag = Html::new();
+        tag.element("script", &[("type", "module"), ("src", path.as_str()), ("integrity", asset.integrity.as_str())], |_| {});
+        Some(tag)
+    }
+}
+
+impl Html {
+    /// A custom element `tag`, such as `task-chart`, with `props` as JSON in
+    /// `data-props` and `body` rendered inside it.
+    ///
+    /// The body is what a browser shows before the component's script runs,
+    /// or without scripts at all, so the page works either way. The
+    /// component reads `JSON.parse(this.dataset.props)` once it is defined.
+    /// A `tag` that is not a valid custom element name (lowercase, starting
+    /// with a letter, with a `-`) is written as a `div` instead.
+    pub fn island<P, F>(&mut self, tag: &'static str, props: &P, body: F) -> &mut Html
+    where
+        P: ToJson,
+        F: FnOnce(&mut Html),
+    {
+        let props = json::to_string(&props.to_json()).unwrap_or_else(|_| "null".to_string());
+        let name = if is_custom_element_name(tag) { tag } else { "div" };
+        self.element(name, &[("data-props", props.as_str())], body)
+    }
+}
+
+/// HTML's rule for custom element names, without the non-ASCII letters it
+/// also allows.
+fn is_custom_element_name(name: &str) -> bool {
+    const RESERVED: [&str; 8] = [
+        "annotation-xml",
+        "color-profile",
+        "font-face",
+        "font-face-src",
+        "font-face-uri",
+        "font-face-format",
+        "font-face-name",
+        "missing-glyph",
+    ];
+    let mut bytes = name.bytes();
+    matches!(bytes.next(), Some(b'a'..=b'z'))
+        && name.contains('-')
+        && bytes.all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_'))
+        && !RESERVED.contains(&name)
+}
+
+/// Standard base64 with padding.
+pub(crate) fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = chunk.get(1).copied().map_or(0, u32::from);
+        let b2 = chunk.get(2).copied().map_or(0, u32::from);
+        let triple = b0 << 16 | b1 << 8 | b2;
+        for index in 0..4 {
+            if index <= chunk.len() {
+                out.push(char::from(ALPHABET[((triple >> (18 - 6 * index)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::json::Value;
+
+    #[test]
+    fn base64_matches_rfc_4648() {
+        let cases = [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")];
+        for (plain, encoded) in cases {
+            assert_eq!(base64(plain.as_bytes()), encoded);
+        }
+    }
+
+    #[test]
+    fn scripts_carry_subresource_integrity() {
+        let mut assets = Assets::new("/assets");
+        assets.add("chart.js", b"alert(1)".to_vec());
+        let tag = assets.script("chart.js").unwrap();
+        // printf 'alert(1)' | openssl dgst -sha256 -binary | base64
+        assert_eq!(
+            tag.as_str(),
+            format!(
+                "<script type=\"module\" src=\"{}\" integrity=\"sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI=\"></script>",
+                assets.path("chart.js").unwrap()
+            )
+        );
+        assert!(assets.script("missing.js").is_none());
+    }
+
+    #[test]
+    fn islands_carry_props_and_a_fallback() {
+        let mut page = Html::new();
+        let props = Value::Array(vec![Value::String("a\"<b>".to_string())]);
+        page.island("task-chart", &props, |fallback| {
+            fallback.element_text("p", &[], "3 open");
+        });
+        assert_eq!(page.as_str(), "<task-chart data-props=\"[&quot;a\\&quot;&lt;b&gt;&quot;]\"><p>3 open</p></task-chart>");
+        let mut bad = Html::new();
+        bad.island("Chart", &props, |_| {});
+        assert!(bad.as_str().starts_with("<div data-props="));
+    }
+
+    #[test]
+    fn custom_element_names_follow_html() {
+        for good in ["task-chart", "x-1", "my-el.v2"] {
+            assert!(is_custom_element_name(good), "{good}");
+        }
+        for bad in ["chart", "Task-chart", "-x", "1-x", "font-face", "a-b c", ""] {
+            assert!(!is_custom_element_name(bad), "{bad}");
+        }
+    }
+}

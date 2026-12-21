@@ -26,6 +26,8 @@ pub struct Asset {
     pub content_type: &'static str,
     /// Quoted `ETag` value.
     pub etag: String,
+    /// Subresource Integrity value, such as `sha256-...`.
+    pub integrity: String,
     /// The file as added.
     pub body: Vec<u8>,
     /// The file gzipped at level 9, when that is smaller.
@@ -89,7 +91,8 @@ impl Assets {
         } else {
             None
         };
-        let asset = Asset { name: name.to_string(), file, content_type, etag: format!("\"{hash}\""), body, gzip };
+        let integrity = format!("sha256-{}", crate::island::base64(&digest));
+        let asset = Asset { name: name.to_string(), file, content_type, etag: format!("\"{hash}\""), integrity, body, gzip };
         let at = self.files.partition_point(|other| other.file < asset.file);
         self.files.insert(at, asset);
     }

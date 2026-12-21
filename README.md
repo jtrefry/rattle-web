@@ -6,7 +6,7 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 
 ## Progress
 
-8/10 goals complete (80%)
+9/10 goals complete (90%)
 
 - [x] 1. `Html` type and components
 - [x] 2. Panic-free handlers
@@ -16,7 +16,7 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 - [x] 6. Security headers by default
 - [x] 7. Static assets
 - [x] 8. Browser runtime
-- [ ] 9. Islands
+- [x] 9. Islands
 - [ ] 10. Guide and release
 
 ## Rules
@@ -73,7 +73,22 @@ Swaps run inside View Transitions where the browser has them. HTML goes in only 
 
 ### 9. Islands
 
-Interactive widgets that need state in the browser are Web Components that load on their own, with Subresource Integrity and a CSP hash. This lets apps use component libraries such as Lit and Web Awesome. Build it when an app needs a widget that fragments cannot do.
+An island is a Web Component in a server-rendered page. `page.island("task-chart", &props, |fallback| ...)` writes `<task-chart data-props="...">` with the props as JSON and a fallback body, which shows before the script runs and without scripts at all. Its script is an asset, written into the page with `assets.script("task-chart.js")`: a `<script type="module">` with the hashed path and an `integrity` hash, so the browser runs only the bytes the server hashed.
+
+The CSP gives every island the same rules. Scripts load only from this origin, so a component library is vendored into the assets folder, not loaded from a CDN. HTML goes in only through the runtime's `rattle` Trusted Types policy, so a component builds its DOM with `createElement`, `textContent`, and `replaceChildren`, not `innerHTML`. Components the runtime swaps in come to life on their own, since the browser upgrades custom elements as they are added.
+
+```js
+// assets/task-chart.js
+customElements.define("task-chart", class extends HTMLElement {
+  connectedCallback() {
+    const { open, done } = JSON.parse(this.dataset.props);
+    const meter = document.createElement("meter");
+    meter.max = open + done;
+    meter.value = done;
+    this.replaceChildren(meter);
+  }
+});
+```
 
 ### 10. Guide and release
 
@@ -89,6 +104,7 @@ A step-by-step guide that builds a real app, written so an AI agent can follow i
 - `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`.
 - `router(state)`: a `Router` that refuses cross-site posts.
 - `redirect(path)`: `303 See Other` to a path on this site only.
+- `Assets::script(name)`: a module script tag with Subresource Integrity. `Html::island(tag, &props, body)`: a Web Component with JSON props and a fallback.
 - `Assets::add_runtime` adds `rattle.js`; `is_fragment(&headers)` tells a fragment request from a page.
 
 ### Forms and sessions
