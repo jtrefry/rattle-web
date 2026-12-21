@@ -1,0 +1,38 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Pages as responses.
+
+use axum::http::{Response, StatusCode};
+use axum::IntoResponse;
+
+use crate::headers::secure;
+use crate::html::Html;
+
+/// `200 OK` with `Content-Type: text/html; charset=utf-8` and the security
+/// headers of [`crate::PAGE_HEADERS`]. The markup moves into the response
+/// without a copy.
+impl IntoResponse for Html {
+    fn into_response(self) -> Response {
+        let mut response = Response::new(StatusCode::OK, self.into_string());
+        response.set_header("Content-Type", "text/html; charset=utf-8");
+        secure(&mut response);
+        response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_becomes_a_page() {
+        let mut page = Html::new();
+        page.element_text("h1", &[], "Hi");
+        let response = (StatusCode::CREATED, page).into_response();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        assert_eq!(response.headers().get("content-type"), Some("text/html; charset=utf-8"));
+        assert_eq!(response.body(), b"<h1>Hi</h1>");
+        assert!(response.headers().get("content-security-policy").is_some());
+    }
+}

@@ -1,0 +1,61 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Pages sent section by section.
+
+use axum::http::{Response, StatusCode};
+
+use crate::headers::secure;
+use crate::html::Html;
+
+/// A page whose sections are sent as each is rendered.
+///
+/// Pass the head and page shell first, then slow sections. `sections` is
+/// lazy, so a section that reads a database renders only once the earlier
+/// ones are on the wire, and the browser fetches CSS and fonts meanwhile.
+///
+/// ```rust
+/// let parts = [Part::Shell, Part::Tasks, Part::Footer];
+/// web::stream(parts.into_iter().map(move |part| render(part, &db)))
+/// ```
+pub fn stream<I>(sections: I) -> Response
+where
+    I: IntoIterator<Item = Html> + 'static,
+    I::IntoIter: Send + 'static,
+{
+    let mut sections = sections.into_iter();
+    let mut response = Response::streaming(StatusCode::OK, move || {
+        sections.next().map(|section| Ok(section.into_string().into_bytes()))
+    });
+    response.set_header("Content-Type", "text/html; charset=utf-8");
+    secure(&mut response);
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    #[test]
+    fn sections_render_only_when_pulled() {
+        let rendered = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&rendered);
+        let mut response = stream((0..3).map(move |index| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            let mut section = Html::new();
+            section.element_text("p", &[], &index.to_string());
+            section
+        }));
+        assert!(response.is_streaming());
+        assert_eq!(rendered.load(Ordering::SeqCst), 0);
+        assert_eq!(response.headers().get("x-frame-options"), Some("DENY"));
+        let mut body = response.take_stream().unwrap();
+        assert_eq!(body.next_chunk().unwrap().unwrap(), b"<p>0</p>");
+        assert_eq!(rendered.load(Ordering::SeqCst), 1);
+        assert_eq!(body.next_chunk().unwrap().unwrap(), b"<p>1</p>");
+        assert_eq!(body.next_chunk().unwrap().unwrap(), b"<p>2</p>");
+        assert!(body.next_chunk().is_none());
+    }
+}

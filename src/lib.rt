@@ -1,0 +1,24 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Server-rendered pages for Rattle.
+//!
+//! Build markup with [`Html`]: text and attribute values are always escaped,
+//! tags always balance, and a page renders into one buffer. Components are
+//! plain functions that write into a `&mut Html`. Return an [`Html`] from a
+//! `rattle-axum` handler to send it as a page, with strict security headers.
+//! [`stream`] sends a page section by section. [`Assets`] serves static files
+//! under content-hashed names, gzipped once at startup.
+
+#![dialect(Rust)]
+
+mod assets;
+mod headers;
+mod html;
+mod response;
+mod stream;
+
+pub use assets::{Asset, Assets};
+pub use headers::{secure, CONTENT_SECURITY_POLICY, PAGE_HEADERS};
+pub use html::{escape_attribute, escape_text, Html};
+pub use stream::stream;

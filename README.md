@@ -1,0 +1,134 @@
+# Rattle Web
+
+A web framework in [Rattle](https://github.com/anthropics/rattle) that aims to be the most secure, the most AI-friendly, and the fastest. Pages render on the server, update in the browser without full reloads, and ship almost no JavaScript.
+
+It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/rattle-axum) for routing, extractors, and `serve`, [`rattle-http`](https://github.com/jtrefry/rattle-http) for HTTP/1.1 and streamed bodies, [`rattle-json`](https://github.com/jtrefry/rattle-json) for typed JSON, [`rattle-crypto`](https://github.com/jtrefry/rattle-crypto) for hashing and signing, and [`rattle-gzip`](https://github.com/jtrefry/rattle-gzip) for compression. [`rattle-tiny-api`](https://github.com/jtrefry/rattle-tiny-api) stays a framework for JSON APIs. This repo is for pages.
+
+## Progress
+
+4/10 goals complete (40%)
+
+- [x] 1. `Html` type and components
+- [ ] 2. Panic-free handlers
+- [x] 3. Streamed pages
+- [ ] 4. Forms and cookies
+- [ ] 5. Sessions and CSRF
+- [x] 6. Security headers by default
+- [x] 7. Static assets
+- [ ] 8. Browser runtime
+- [ ] 9. Islands
+- [ ] 10. Guide and release
+
+## Rules
+
+- **Small.** Build a feature only when an app needs it. Put it in the library that owns it: cookies go in `rattle-http`, extractors in `rattle-axum`, page types here. Leave out anything a proxy or the browser already does well.
+- **Fast by design.** Every goal should be as fast and lean as it can be, even before there are benchmarks. Write each response once, with few copies and few allocations. Stream where the page has slow parts. Ship the least JavaScript that works. Prefer work done at build time to work done per request.
+- **Secure by default.** The safe path is the easy path. An unsafe choice needs a named, searchable call.
+- **AI friendly.** One way to do each thing, typed at every boundary, with errors that say how to fix the problem.
+
+## Goals
+
+### 1. `Html` type and components
+
+`Html` is the only way to send markup. Text always goes in escaped, and raw markup needs a named, searchable call. Components are plain functions that return `Html`, such as `fn task_row(task: &Task) -> Html`, so the compiler checks every prop. Render straight into one buffer, with no tree in between. Prove the escaping as a contract if Rattle allows it.
+
+### 2. Panic-free handlers
+
+In Rattle a panic aborts the whole process, so one bad handler takes the server down for every user. Find out whether handlers can be required to prove `#[never_panics]`, and what that costs to write. If it is practical, the router accepts only proved handlers. If not, run a worker per core that restarts on a crash.
+
+### 3. Streamed pages
+
+Send the head and page shell at once, then each slow section as it is ready, using `Response::streaming` from `rattle-http`. The browser fetches CSS and fonts while the server is still working.
+
+### 4. Forms and cookies
+
+A typed form extractor with `#[derive(FromForm)]` and the same path errors as JSON, plus cookie parsing in `rattle-http`. Forms work without JavaScript.
+
+### 5. Sessions and CSRF
+
+Signed session cookies from `rattle-crypto`'s HMAC, with `HttpOnly`, `Secure`, and `SameSite=Lax`. Unsafe methods check a CSRF token or the origin by default.
+
+### 6. Security headers by default
+
+A strict CSP with no inline scripts, Trusted Types, `X-Content-Type-Options`, `frame-ancestors`, and `Referrer-Policy` on every page. An app removes one only by naming it.
+
+### 7. Static assets
+
+Content-hashed file names, `Cache-Control: immutable`, `ETag`, and gzip at level 9, done once when the files load, so a request only looks a file up. Brotli waits until a measured need.
+
+### 8. Browser runtime
+
+One small, audited script, a few kilobytes at most, that swaps HTML fragments into the page from attributes, follows same-site links without a full reload, prefetches on hover, and animates with View Transitions. Apps write no JavaScript, and nothing else may run beside the runtime.
+
+### 9. Islands
+
+Interactive widgets that need state in the browser are Web Components that load on their own, with Subresource Integrity and a CSP hash. This lets apps use component libraries such as Lit and Web Awesome. Build it when an app needs a widget that fragments cannot do.
+
+### 10. Guide and release
+
+A step-by-step guide that builds a real app, written so an AI agent can follow it as well as a person. Then tag a version on GitHub, since Rattle has no crate registry.
+
+## Public API
+
+- `Html`, with `text`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` attributes are left out.
+- `IntoResponse` for `Html`, with `text/html` and the security headers.
+- `stream(sections)` for a page sent section by section.
+- `secure(response)`, `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
+- `Assets`, with `new`, `load_dir`, `add`, `path`, `get`, `respond`, and `route`.
+
+```rust
+fn task_row(page: &mut Html, task: &Task) {
+    page.element("li", &[("class", "task")], |li| {
+        li.element_text("a", &[("href", task.link.as_str())], &task.title);
+    });
+}
+
+fn tasks(State(app): State<App>) -> Html {
+    let mut page = Html::new();
+    page.doctype().element("html", &[("lang", "en")], |html| {
+        html.element("head", &[], |head| {
+            head.void("link", &[("rel", "stylesheet"), ("href", app.css.as_str())]);
+        });
+        html.element("ul", &[], |ul| {
+            for task in app.db.tasks() {
+                task_row(ul, &task);
+            }
+        });
+    });
+    page
+}
+
+let assets = Assets::load_dir("/assets", Path::new("public"))?;
+let app = App { css: assets.path("app.css").unwrap_or_default(), db };
+let router = assets.route(Router::from_state(app).get("/", tasks));
+```
+
+Components are plain functions that write into a `&mut Html`, so a page renders into one buffer with no tree in between. Every page gets a strict CSP with Trusted Types, `nosniff`, `frame-ancestors 'none'`, a referrer policy, and COOP. Set a header again by name after the page is built to change it.
+
+`Assets` hashes each file with SHA-256 for its name, and gzips text formats once at level 9 when that saves at least a twentieth. Requests get `immutable` caching, `ETag` and `304`, and gzip when the client accepts it.
+
+## Later
+
+These wait until the framework works and there is something to measure:
+
+- Benchmarks against Next.js, Astro, SvelteKit, Leptos, Axum, Actix Web, and Go, then a speed check in CI
+- An event-driven `serve` on `epoll` in `rattle-axum`, if the benchmarks show that thread-per-connection is the bottleneck
+- A render cache, typed browser contracts, and anything else a measured need calls for
+
+## Build and test
+
+Develop on x86-64 Linux, with the Rattle compiler and the libraries above cloned beside this repo.
+
+```
+bazel test //...
+```
+
+## Limits
+
+- **No TLS in Rattle.** A proxy or load balancer terminates HTTPS.
+- **x86-64 Linux only.** Browsers run JavaScript, not Rattle.
+- **Proofs cover memory safety by default.** A guarantee called proved needs a contract to back it.
+
+## License
+
+MIT License.

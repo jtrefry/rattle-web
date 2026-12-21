@@ -1,0 +1,314 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! Static files under content-hashed names.
+//!
+//! Each file is hashed and, when it helps, gzipped once when it is added, so
+//! a request only looks the file up and copies it out. A hashed name never
+//! changes meaning, so browsers and CDNs may cache it for a year.
+
+use std::fs;
+use std::io;
+use std::path::Path as FilePath;
+use std::sync::Arc;
+
+use axum::http::{HeaderMap, Response, StatusCode};
+use axum::{IntoResponse, Path, Router};
+
+/// One file, ready to serve.
+#[derive(Clone, Debug)]
+pub struct Asset {
+    /// Name as added, such as `app.css`.
+    pub name: String,
+    /// Hashed file name, such as `app.3f2a1b9c0d.css`.
+    pub file: String,
+    /// `Content-Type` value.
+    pub content_type: &'static str,
+    /// Quoted `ETag` value.
+    pub etag: String,
+    /// The file as added.
+    pub body: Vec<u8>,
+    /// The file gzipped at level 9, when that is smaller.
+    pub gzip: Option<Vec<u8>>,
+}
+
+/// A set of static files served under one path prefix.
+#[derive(Clone, Debug)]
+pub struct Assets {
+    prefix: String,
+    /// Sorted by hashed file name.
+    files: Vec<Asset>,
+}
+
+const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+
+impl Assets {
+    /// Empty set served under `prefix`, such as `/assets`.
+    pub fn new(prefix: &str) -> Assets {
+        Assets { prefix: prefix.trim_end_matches('/').to_string(), files: Vec::new() }
+    }
+
+    /// Every file directly in `dir`, served under `prefix`. Hidden files and
+    /// folders are skipped.
+    pub fn load_dir(prefix: &str, dir: &FilePath) -> io::Result<Assets> {
+        let mut names = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            if let Some(name) = entry.file_name().to_str() {
+                if !name.starts_with('.') {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        names.sort();
+        let mut assets = Assets::new(prefix);
+        for name in names {
+            let body = fs::read(dir.join(&name))?;
+            assets.add(&name, body);
+        }
+        Ok(assets)
+    }
+
+    /// Add a file. Adding a name again replaces it.
+    pub fn add(&mut self, name: &str, body: Vec<u8>) {
+        self.files.retain(|asset| asset.name != name);
+        let digest = crypto::sha256(&body);
+        let hash: String = digest.iter().take(5).map(|byte| format!("{byte:02x}")).collect();
+        let file = match name.rsplit_once('.') {
+            Some((stem, extension)) if !stem.is_empty() => format!("{stem}.{hash}.{extension}"),
+            _ => format!("{name}.{hash}"),
+        };
+        let content_type = content_type(name);
+        let gzip = if compressible(content_type) {
+            let packed = gzip::compress(&body, gzip::Compression::best());
+            // Worth a Vary header and a decode only if it saves a twentieth.
+            if packed.len() + body.len() / 20 < body.len() { Some(packed) } else { None }
+        } else {
+            None
+        };
+        let asset = Asset { name: name.to_string(), file, content_type, etag: format!("\"{hash}\""), body, gzip };
+        let at = self.files.partition_point(|other| other.file < asset.file);
+        self.files.insert(at, asset);
+    }
+
+    /// The URL path of `name`, such as `/assets/app.3f2a1b9c0d.css`, for use
+    /// in a page.
+    pub fn path(&self, name: &str) -> Option<String> {
+        self.files
+            .iter()
+            .find(|asset| asset.name == name)
+            .map(|asset| format!("{}/{}", self.prefix, asset.file))
+    }
+
+    /// The asset with hashed file name `file`.
+    pub fn get(&self, file: &str) -> Option<&Asset> {
+        self.files
+            .binary_search_by(|asset| asset.file.as_str().cmp(file))
+            .ok()
+            .and_then(|at| self.files.get(at))
+    }
+
+    /// Answer a request for `file`: `404` if unknown, `304` if the client
+    /// has it, else the file, gzipped when the client accepts that.
+    pub fn respond(&self, file: &str, headers: &HeaderMap) -> Response {
+        let Some(asset) = self.get(file) else {
+            return axum::error_response(StatusCode::NOT_FOUND, "not found");
+        };
+        let mut response = if matches_etag(headers.get("if-none-match"), &asset.etag) {
+            Response::new(StatusCode::from_u16(304).unwrap_or(StatusCode::OK), Vec::new())
+        } else {
+            match &asset.gzip {
+                Some(packed) if accepts_gzip(headers.get("accept-encoding")) => {
+                    let mut response = Response::new(StatusCode::OK, packed.clone());
+                    response.set_header("Content-Encoding", "gzip");
+                    response
+                }
+                _ => Response::new(StatusCode::OK, asset.body.clone()),
+            }
+        };
+        response.set_header("Content-Type", asset.content_type);
+        response.set_header("Cache-Control", IMMUTABLE);
+        response.set_header("ETag", &asset.etag);
+        response.set_header("X-Content-Type-Options", "nosniff");
+        if asset.gzip.is_some() {
+            response.set_header("Vary", "Accept-Encoding");
+        }
+        response
+    }
+
+    /// Add `GET {prefix}/{file}` to `router`, serving these assets.
+    pub fn route<S: 'static>(self, router: Router<S>) -> Router<S> {
+        let route = format!("{}/{{file}}", self.prefix);
+        let assets = Arc::new(self);
+        router.get(&route, move |Path(file): Path<String>, headers: HeaderMap| -> Response {
+            assets.respond(&file, &headers)
+        })
+    }
+}
+
+impl IntoResponse for &Asset {
+    fn into_response(self) -> Response {
+        let mut response = Response::new(StatusCode::OK, self.body.clone());
+        response.set_header("Content-Type", self.content_type);
+        response
+    }
+}
+
+fn content_type(name: &str) -> &'static str {
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+    match extension.as_str() {
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "html" => "text/html; charset=utf-8",
+        "json" | "map" => "application/json",
+        "svg" => "image/svg+xml",
+        "txt" => "text/plain; charset=utf-8",
+        "xml" => "application/xml",
+        "wasm" => "application/wasm",
+        "ico" => "image/x-icon",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Text formats shrink. Images and fonts are compressed already.
+fn compressible(content_type: &str) -> bool {
+    content_type.starts_with("text/")
+        || matches!(
+            content_type,
+            "application/json" | "image/svg+xml" | "application/xml" | "application/wasm" | "image/x-icon"
+        )
+}
+
+fn accepts_gzip(header: Option<&str>) -> bool {
+    let Some(header) = header else {
+        return false;
+    };
+    header.split(',').any(|part| {
+        let mut pieces = part.split(';');
+        let coding = pieces.next().unwrap_or("").trim();
+        let refused = pieces.any(|piece| {
+            let piece = piece.trim();
+            piece.starts_with("q=0") && piece.trim_start_matches("q=0").trim_start_matches('.').chars().all(|c| c == '0')
+        });
+        (coding.eq_ignore_ascii_case("gzip") || coding == "*") && !refused
+    })
+}
+
+fn matches_etag(header: Option<&str>, etag: &str) -> bool {
+    let Some(header) = header else {
+        return false;
+    };
+    header.split(',').any(|tag| {
+        let tag = tag.trim();
+        tag == "*" || tag == etag || tag.strip_prefix("W/") == Some(etag)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::{Method, Request, Uri, Version};
+
+    fn css() -> Vec<u8> {
+        ".task { color: #333; padding: 4px; }\n".repeat(50).into_bytes()
+    }
+
+    fn assets() -> Assets {
+        let mut assets = Assets::new("/assets/");
+        assets.add("app.css", css());
+        assets.add("logo.png", vec![0x89, b'P', b'N', b'G', 1, 2, 3]);
+        assets.add("robots", b"User-agent: *".to_vec());
+        assets
+    }
+
+    fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.append(*name, *value).unwrap();
+        }
+        map
+    }
+
+    #[test]
+    fn names_carry_a_content_hash() {
+        let assets = assets();
+        let path = assets.path("app.css").unwrap();
+        assert!(path.starts_with("/assets/app.") && path.ends_with(".css"), "{path}");
+        assert_eq!(path.len(), "/assets/app.".len() + 10 + ".css".len());
+        assert!(assets.path("robots").unwrap().starts_with("/assets/robots."));
+        assert_eq!(assets.path("missing.css"), None);
+        let mut changed = Assets::new("/assets");
+        changed.add("app.css", b"body{}".to_vec());
+        assert_ne!(changed.path("app.css"), assets.path("app.css"));
+    }
+
+    #[test]
+    fn text_is_gzipped_once_and_images_are_not() {
+        let assets = assets();
+        let file = assets.path("app.css").unwrap().rsplit('/').next().unwrap().to_string();
+        let asset = assets.get(&file).unwrap();
+        let packed = asset.gzip.as_ref().unwrap();
+        assert!(packed.len() < asset.body.len() / 5);
+        assert_eq!(gzip::decompress(packed, 1 << 20).unwrap(), css());
+        let logo = assets.path("logo.png").unwrap().rsplit('/').next().unwrap().to_string();
+        assert!(assets.get(&logo).unwrap().gzip.is_none());
+    }
+
+    #[test]
+    fn responses_negotiate_and_cache() {
+        let assets = assets();
+        let file = assets.path("app.css").unwrap().rsplit('/').next().unwrap().to_string();
+        let packed = assets.respond(&file, &headers(&[("Accept-Encoding", "br, gzip;q=0.8")]));
+        assert_eq!(packed.status(), StatusCode::OK);
+        assert_eq!(packed.headers().get("content-encoding"), Some("gzip"));
+        assert_eq!(packed.headers().get("vary"), Some("Accept-Encoding"));
+        assert_eq!(packed.headers().get("cache-control"), Some(IMMUTABLE));
+        assert_eq!(packed.headers().get("content-type"), Some("text/css; charset=utf-8"));
+        for refused in ["gzip;q=0", "identity", "gzip; q=0.000"] {
+            let plain = assets.respond(&file, &headers(&[("Accept-Encoding", refused)]));
+            assert_eq!(plain.headers().get("content-encoding"), None, "{refused}");
+            assert_eq!(plain.body(), css().as_slice());
+        }
+        let etag = packed.headers().get("etag").unwrap().to_string();
+        let cached = assets.respond(&file, &headers(&[("If-None-Match", &format!("W/{etag}, \"other\""))]));
+        assert_eq!(cached.status().as_u16(), 304);
+        assert!(cached.body().is_empty());
+        assert_eq!(assets.respond("app.css", &HeaderMap::new()).status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn route_serves_through_the_router() {
+        let assets = assets();
+        let path = assets.path("app.css").unwrap();
+        let router = assets.route(Router::new());
+        let mut request_headers = HeaderMap::new();
+        request_headers.append("Accept-Encoding", "gzip").unwrap();
+        let request = Request::new(Method::Get, Uri::parse(&path).unwrap(), Version::Http11, request_headers, Vec::new());
+        let response = router.call(&request);
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(gzip::decompress(response.body(), 1 << 20).unwrap(), css());
+    }
+
+    #[test]
+    fn load_dir_reads_visible_files() {
+        let dir = std::env::temp_dir().join(format!("rattle-web-assets-{}", std::process::id()));
+        fs::create_dir_all(dir.join("nested")).unwrap();
+        fs::write(dir.join("site.js"), b"console.log(1)").unwrap();
+        fs::write(dir.join(".hidden"), b"x").unwrap();
+        let assets = Assets::load_dir("/static", &dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(assets.path("site.js").unwrap().starts_with("/static/site."));
+        assert_eq!(assets.path(".hidden"), None);
+        assert_eq!(assets.path("nested"), None);
+    }
+}
