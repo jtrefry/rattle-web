@@ -164,5 +164,22 @@ await test("a missing or invalid target raises rattle:error", async () => {
   check(errors === 2, String(errors));
 });
 
+await test("islands swapped in by the runtime come to life", async () => {
+  const page = browser('<body><button data-get="/panel" data-target="#out">go</button><div id="out"></div></body>', {
+    "/panel": [html, '<task-count data-props="{&quot;open&quot;:3}"><p>3 open</p></task-count>'],
+  });
+  page.window.eval(`customElements.define("task-count", class extends HTMLElement {
+    connectedCallback() {
+      const props = JSON.parse(this.dataset.props);
+      const button = document.createElement("button");
+      button.textContent = props.open + " open, show";
+      this.replaceChildren(button);
+    }
+  });`);
+  page.click("button");
+  await settle();
+  check(page.document.querySelector("task-count button").textContent === "3 open, show", page.document.body.innerHTML);
+});
+
 console.log(failures === 0 ? "all runtime tests passed" : failures + " failed");
 process.exit(failures === 0 ? 0 : 1);
