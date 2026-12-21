@@ -1,7 +1,7 @@
 # Copyright 2026 James Trefry
 # SPDX-License-Identifier: MIT
 
-load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
 
 DEPS = [
     "@rattle//library/std",
@@ -20,4 +20,15 @@ rattle_test(
     name = "web_test",
     size = "small",
     crate = ":web",
+)
+
+# The example app that GUIDE.md builds.
+rattle_binary(
+    name = "tasks",
+    root = "examples/tasks/main.rt",
+    srcs = ["examples/tasks/main.rt"],
+    deps = DEPS + [
+        ":web",
+        "@rattle_json//:json",
+    ],
 )

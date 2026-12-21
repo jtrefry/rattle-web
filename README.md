@@ -6,7 +6,7 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 
 ## Progress
 
-9/10 goals complete (90%)
+10/10 goals complete (100%)
 
 - [x] 1. `Html` type and components
 - [x] 2. Panic-free handlers
@@ -17,7 +17,7 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 - [x] 7. Static assets
 - [x] 8. Browser runtime
 - [x] 9. Islands
-- [ ] 10. Guide and release
+- [x] 10. Guide and release
 
 ## Rules
 
@@ -92,7 +92,7 @@ customElements.define("task-chart", class extends HTMLElement {
 
 ### 10. Guide and release
 
-A step-by-step guide that builds a real app, written so an AI agent can follow it as well as a person. Then tag a version on GitHub, since Rattle has no crate registry.
+[GUIDE.md](GUIDE.md) builds [`examples/tasks`](examples/tasks/main.rt), a task list with sign-in, a step at a time, with a check at the end of each step so an AI agent can follow it as well as a person. CI builds the example. Releases are git tags on `main`, since Rattle has no crate registry.
 
 ## Public API
 
@@ -210,7 +210,11 @@ Develop on x86-64 Linux, with the Rattle compiler and the libraries above cloned
 
 ```
 bazel test //...
+scripts/test_runtime.sh
+TASKS_SESSION_KEY=$(openssl rand -hex 32) bazel run //:tasks
 ```
+
+The first runs the proved Rust tests and builds the example, the second tests `rattle.js` in jsdom (Node 20 or later), and the third serves the example on http://127.0.0.1:3000.
 
 ## Limits
 
