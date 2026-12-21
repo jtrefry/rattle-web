@@ -16,9 +16,18 @@ mod assets;
 mod headers;
 mod html;
 mod response;
+mod session;
 mod stream;
 
 pub use assets::{Asset, Assets};
 pub use headers::{secure, CONTENT_SECURITY_POLICY, PAGE_HEADERS};
 pub use html::{escape_attribute, escape_text, Html};
+pub use response::redirect;
+pub use session::{Sessions, MIN_KEY_BYTES};
 pub use stream::stream;
+
+/// A router for pages: [`axum::Router::from_state`] with
+/// [`axum::Router::require_same_origin`] on, so other sites cannot post to it.
+pub fn router<S>(state: S) -> axum::Router<S> {
+    axum::Router::from_state(state).require_same_origin()
+}
