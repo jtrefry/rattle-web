@@ -29,10 +29,68 @@ pub fn secure(response: &mut Response) {
     }
 }
 
+/// The headers of every response of a site.
+#[derive(Clone, Debug)]
+pub struct Headers {
+    changed: Vec<(&'static str, String)>,
+}
+
+impl Headers {
+    /// [`PAGE_HEADERS`], and `Cache-Control: no-store`.
+    pub fn new() -> Headers {
+        Headers { changed: Vec::new() }
+    }
+
+    /// Use `value` for the header `name` across the site.
+    pub fn set(mut self, name: &'static str, value: &str) -> Headers {
+        self.changed.push((name, value.to_string()));
+        self
+    }
+
+    /// Add these to `response`. A header that the handler chose stays.
+    pub fn apply(&self, response: &mut Response) {
+        for (name, value) in &self.changed {
+            let usual = PAGE_HEADERS.iter().find(|(other, _)| other.eq_ignore_ascii_case(name)).map(|(_, value)| *value);
+            let now = response.headers().get(name);
+            if now.is_none() || now == usual {
+                response.set_header(name, value);
+            }
+        }
+        for (name, value) in PAGE_HEADERS.iter().chain(&[("Cache-Control", "no-store")]) {
+            if response.headers().get(name).is_none() {
+                response.set_header(name, value);
+            }
+        }
+    }
+}
+
+impl Default for Headers {
+    fn default() -> Headers {
+        Headers::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::http::StatusCode;
+
+    #[test]
+    fn a_handler_beats_the_site_and_the_site_beats_the_default() {
+        let site = Headers::new().set("Referrer-Policy", "no-referrer").set("X-Frame-Options", "SAMEORIGIN");
+        let mut page = Response::new(StatusCode::OK, b"x");
+        secure(&mut page);
+        page.set_header("X-Frame-Options", "ALLOWALL");
+        page.set_header("Cache-Control", "no-cache");
+        site.apply(&mut page);
+        assert_eq!(page.headers().get("referrer-policy"), Some("no-referrer"));
+        assert_eq!(page.headers().get("x-frame-options"), Some("ALLOWALL"));
+        assert_eq!(page.headers().get("cache-control"), Some("no-cache"));
+        let mut plain = Response::new(StatusCode::NOT_FOUND, b"");
+        site.apply(&mut plain);
+        assert_eq!(plain.headers().get("cache-control"), Some("no-store"));
+        assert_eq!(plain.headers().get("x-content-type-options"), Some("nosniff"));
+    }
 
     #[test]
     fn secure_sets_every_header_and_can_be_overridden() {

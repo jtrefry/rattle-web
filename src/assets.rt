@@ -9,11 +9,13 @@
 
 use std::fs;
 use std::io;
-use std::path::Path as FilePath;
+use std::path::{Path as FilePath, PathBuf};
 use std::sync::Arc;
 
 use axum::http::{HeaderMap, Response, StatusCode};
 use axum::{IntoResponse, Path, Router};
+
+use crate::html::Html;
 
 /// One file, ready to serve.
 #[derive(Clone, Debug)]
@@ -40,6 +42,8 @@ pub struct Assets {
     prefix: String,
     /// Sorted by hashed file name.
     files: Vec<Asset>,
+    /// The folder to read again for each request, while developing.
+    live: Option<PathBuf>,
 }
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
@@ -47,7 +51,7 @@ const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 impl Assets {
     /// Empty set served under `prefix`, such as `/assets`.
     pub fn new(prefix: &str) -> Assets {
-        Assets { prefix: prefix.trim_end_matches('/').to_string(), files: Vec::new() }
+        Assets { prefix: prefix.trim_end_matches('/').to_string(), files: Vec::new(), live: None }
     }
 
     /// Every file directly in `dir`, served under `prefix`. Hidden files and
@@ -72,6 +76,50 @@ impl Assets {
             assets.add(&name, body);
         }
         Ok(assets)
+    }
+
+    /// [`Assets::load_dir`] for a developer's machine: a file asked for by its
+    /// plain name, and a [`Page`], are read again each time, so a rebuilt file
+    /// shows after a refresh.
+    pub fn load_live(prefix: &str, dir: &FilePath) -> io::Result<Assets> {
+        let mut assets = Assets::load_dir(prefix, dir)?;
+        assets.live = Some(dir.to_path_buf());
+        Ok(assets)
+    }
+
+    /// The HTML file `name` as a page. Each `"/file"` in it that names one of
+    /// these files becomes the hashed path, which browsers may keep. A live
+    /// page keeps the plain names.
+    pub fn page(&self, name: &str) -> io::Result<Page> {
+        let missing = || io::Error::new(io::ErrorKind::NotFound, format!("{name} is missing"));
+        let asset = self.files.iter().find(|asset| asset.name == name).ok_or_else(missing)?;
+        let mut html = String::from_utf8(asset.body.clone()).map_err(|_| missing())?;
+        let live = self.live.as_ref().map(|dir| dir.join(name));
+        if live.is_none() {
+            for other in &self.files {
+                html = html.replace(&format!("\"/{}\"", other.name), &format!("\"{}/{}\"", self.prefix, other.file));
+            }
+        }
+        Ok(Page { html, live })
+    }
+
+    /// Answer a request for a file by its plain `name`, for a URL that must
+    /// not change, such as a worker's. `cache` is its `Cache-Control`; the
+    /// `ETag` lets a browser keep it for as long as it is the same.
+    pub fn respond_plain(&self, name: &str, cache: &str, headers: &HeaderMap) -> Response {
+        let Some(asset) = self.files.iter().find(|asset| asset.name == name) else {
+            return axum::error_response(StatusCode::NOT_FOUND, "not found");
+        };
+        // The name is one of ours, so it cannot lead out of the folder.
+        if let Some(body) = self.live.as_ref().and_then(|dir| fs::read(dir.join(&asset.name)).ok()) {
+            let mut response = Response::new(StatusCode::OK, body);
+            response.set_header("Content-Type", asset.content_type);
+            response.set_header("Cache-Control", "no-cache");
+            return response;
+        }
+        let mut response = self.respond(&asset.file, headers);
+        response.set_header("Cache-Control", cache);
+        response
     }
 
     /// Add a file. Adding a name again replaces it.
@@ -149,6 +197,24 @@ impl Assets {
         router.get(&route, move |Path(file): Path<String>, headers: HeaderMap| -> Response {
             assets.respond(&file, &headers)
         })
+        .public()
+    }
+}
+
+/// An HTML file ready to send, from [`Assets::page`].
+#[derive(Clone, Debug)]
+pub struct Page {
+    html: String,
+    live: Option<PathBuf>,
+}
+
+impl IntoResponse for &Page {
+    /// Always checked for a newer one, since it names the hashed files.
+    fn into_response(self) -> Response {
+        let fresh = self.live.as_ref().and_then(|path| fs::read_to_string(path).ok());
+        let mut response = Html::trusted(fresh.as_deref().unwrap_or(&self.html)).into_response();
+        response.set_header("Cache-Control", "no-cache");
+        response
     }
 }
 
@@ -240,6 +306,28 @@ mod tests {
             map.append(*name, *value).unwrap();
         }
         map
+    }
+
+    #[test]
+    fn a_page_names_the_hashed_files() {
+        let mut assets = Assets::new("/assets");
+        assets.add("game.js", b"play()".to_vec());
+        assets.add("index.html", b"<script src=\"/game.js\"></script><a href=\"/game.jsx\">".to_vec());
+        let response = (&assets.page("index.html").unwrap()).into_response();
+        let html = String::from_utf8(response.body().to_vec()).unwrap();
+        assert_eq!(html, format!("<script src=\"{}\"></script><a href=\"/game.jsx\">", assets.path("game.js").unwrap()));
+        assert_eq!(response.headers().get("cache-control"), Some("no-cache"));
+        assert!(assets.page("other.html").is_err());
+    }
+
+    #[test]
+    fn a_plain_name_serves_only_known_files() {
+        let mut assets = Assets::new("/assets");
+        assets.add("worker.js", b"work()".to_vec());
+        let found = assets.respond_plain("worker.js", "no-cache", &HeaderMap::new());
+        assert_eq!(found.body(), b"work()");
+        assert_eq!(found.headers().get("cache-control"), Some("no-cache"));
+        assert_eq!(assets.respond_plain("../secret", "no-cache", &HeaderMap::new()).status(), StatusCode::NOT_FOUND);
     }
 
     #[test]
