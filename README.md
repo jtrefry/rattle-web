@@ -100,7 +100,7 @@ customElements.define("task-chart", class extends HTMLElement {
 - `IntoResponse` for `Html`, with `text/html` and the security headers.
 - `stream(sections)` for a page sent section by section.
 - `secure(response)`, `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
-- `Assets`, with `new`, `load_dir`, `add`, `path`, `get`, `respond`, and `route`.
+- `Assets`, with `new`, `load_dir`, `load_live`, `add`, `path`, `get`, `respond`, `respond_plain`, and `route`. `load_live` is for a developer's machine: files are read again for each request, and `path` gives plain names.
 - `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`.
 - `Passkeys`, with `new`, `issue`, `register`, `verify`, `redeem`, and `site`: sign-in with a face, fingerprint, or device PIN, and no password or email.
 - `router(state)`: a `Router` that refuses cross-site posts, sends the security headers with every response, and does not start with a route that neither takes `SignedIn` nor says `.public()`. `router_with(state, headers)` changes some of the headers.

@@ -12,13 +12,15 @@ use crate::html::Html;
 impl Assets {
     /// A `<script type="module">` tag for the asset `name`, with its hashed
     /// path and an `integrity` attribute, so the browser runs only the bytes
-    /// the server hashed. `None` when no such asset was added.
+    /// the server hashed. Live assets get their plain path and no
+    /// `integrity`. `None` when no such asset was added.
     pub fn script(&self, name: &str) -> Option<Html> {
         let path = self.path(name)?;
-        let file = path.rsplit('/').next()?;
-        let asset = self.get(file)?;
         let mut tag = Html::new();
-        tag.element("script", &[("type", "module"), ("src", path.as_str()), ("integrity", asset.integrity.as_str())], |_| {});
+        match self.integrity(name) {
+            Some(hash) => tag.element("script", &[("type", "module"), ("src", path.as_str()), ("integrity", hash)], |_| {}),
+            None => tag.element("script", &[("type", "module"), ("src", path.as_str())], |_| {}),
+        };
         Some(tag)
     }
 }
