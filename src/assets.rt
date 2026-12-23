@@ -10,10 +10,10 @@
 use std::fs;
 use std::io;
 use std::path::{Path as FilePath, PathBuf};
-use std::sync::Arc;
 
 use axum::http::{HeaderMap, Response, StatusCode};
-use axum::{IntoResponse, Path, Router};
+use axum::json::Types;
+use axum::{IntoResponse, Operation};
 
 use crate::html::Html;
 
@@ -120,7 +120,7 @@ impl Assets {
         let gzip = if compressible(content_type) {
             let packed = gzip::compress(&body, gzip::Compression::best());
             // Worth a Vary header and a decode only if it saves a twentieth.
-            if packed.len() + body.len() / 20 < body.len() { Some(packed) } else { None }
+            if packed.len().saturating_add(body.len() / 20) < body.len() { Some(packed) } else { None }
         } else {
             None
         };
@@ -158,7 +158,16 @@ impl Assets {
             .and_then(|at| self.files.get(at))
     }
 
-    /// Answer a request for `file`: `404` if unknown, `304` if the client
+    /// Answer a request for `file`, by its hashed name, from a handler such as
+    /// this one for `GET "/assets/{file}" public`:
+    ///
+    /// ```rust
+    /// fn asset(State(app): State<App>, Path(file): Path<String>, headers: HeaderMap) -> Response {
+    ///     app.assets.respond(&file, &headers)
+    /// }
+    /// ```
+    ///
+    /// It is `404` if unknown, `304` if the client
     /// has it, else the file, gzipped when the client accepts that.
     pub fn respond(&self, file: &str, headers: &HeaderMap) -> Response {
         let Some(asset) = self.get(file) else {
@@ -185,16 +194,6 @@ impl Assets {
         }
         response
     }
-
-    /// Add `GET {prefix}/{file}` to `router`, serving these assets.
-    pub fn route<S: 'static>(self, router: Router<S>) -> Router<S> {
-        let route = format!("{}/{{file}}", self.prefix);
-        let assets = Arc::new(self);
-        router.get(&route, move |Path(file): Path<String>, headers: HeaderMap| -> Response {
-            assets.respond(&file, &headers)
-        })
-        .public()
-    }
 }
 
 impl IntoResponse for &Asset {
@@ -203,6 +202,8 @@ impl IntoResponse for &Asset {
         response.set_header("Content-Type", self.content_type);
         response
     }
+
+    fn describe(_operation: &mut Operation, _types: &mut Types) {}
 }
 
 fn content_type(name: &str) -> &'static str {
@@ -265,7 +266,6 @@ fn matches_etag(header: Option<&str>, etag: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::{Method, Request, Uri, Version};
 
     fn css() -> Vec<u8> {
         ".task { color: #333; padding: 4px; }\n".repeat(50).into_bytes()
@@ -352,19 +352,6 @@ mod tests {
         assert_eq!(cached.status().as_u16(), 304);
         assert!(cached.body().is_empty());
         assert_eq!(assets.respond("app.css", &HeaderMap::new()).status(), StatusCode::NOT_FOUND);
-    }
-
-    #[test]
-    fn route_serves_through_the_router() {
-        let assets = assets();
-        let path = assets.path("app.css").unwrap();
-        let router = assets.route(Router::new());
-        let mut request_headers = HeaderMap::new();
-        request_headers.append("Accept-Encoding", "gzip").unwrap();
-        let request = Request::new(Method::Get, Uri::parse(&path).unwrap(), Version::Http11, request_headers, Vec::new());
-        let response = router.call(&request);
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(gzip::decompress(response.body(), 1 << 20).unwrap(), css());
     }
 
     #[test]

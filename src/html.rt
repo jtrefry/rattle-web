@@ -16,8 +16,6 @@ pub struct Html {
 /// Attributes whose value is a URL. Their values must use a safe scheme.
 const URL_ATTRIBUTES: [&str; 8] = ["href", "src", "action", "formaction", "poster", "cite", "data", "srcset"];
 
-const DIGITS: &[u8; 10] = b"0123456789";
-
 /// Elements with no closing tag.
 const VOID_ELEMENTS: [&str; 13] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
@@ -25,72 +23,41 @@ const VOID_ELEMENTS: [&str; 13] = [
 
 impl Html {
     /// Empty markup.
-    #[never_panics]
     pub fn new() -> Html {
         Html { out: String::new() }
     }
 
     /// Empty markup with room for `bytes`, so a page of known size renders
     /// without growing its buffer.
-    #[never_panics]
     pub fn with_capacity(bytes: usize) -> Html {
         Html { out: String::with_capacity(bytes) }
     }
 
     /// Markup the program vouches for, sent as written. Never pass it text
     /// that came from a request, a database, or another service.
-    #[never_panics]
     pub fn trusted(markup: &str) -> Html {
         Html { out: String::from(markup) }
     }
 
     /// `<!DOCTYPE html>`, for the start of a page.
-    #[never_panics]
     pub fn doctype(&mut self) -> &mut Html {
         self.out.push_str("<!DOCTYPE html>");
         self
     }
 
     /// Add `text`, escaped.
-    #[never_panics]
     pub fn text(&mut self, text: &str) -> &mut Html {
         escape_text_into(text, &mut self.out);
         self
     }
 
-    /// Add `number` in decimal. Formatting with `format!` can panic in
-    /// Rattle's standard library, so a handler that must never panic uses
-    /// this instead.
-    #[never_panics]
+    /// Add `number` in decimal.
     pub fn number(&mut self, number: i64) -> &mut Html {
-        if number < 0 {
-            self.out.push('-');
-        }
-        let mut rest = number.unsigned_abs();
-        let mut digits = [0u8; 20];
-        let mut count = 0usize;
-        loop {
-            let digit = rest.checked_rem(10).unwrap_or(0);
-            rest = rest.checked_div(10).unwrap_or(0);
-            if let Some(slot) = digits.get_mut(count) {
-                *slot = DIGITS.get((digit & 0xF) as usize).copied().unwrap_or(b'0');
-            }
-            count = count.saturating_add(1);
-            if rest == 0 || count >= digits.len() {
-                break;
-            }
-        }
-        while count > 0 {
-            count = count.saturating_sub(1);
-            if let Some(digit) = digits.get(count) {
-                self.out.push(char::from(*digit));
-            }
-        }
+        self.out.push_str(&number.to_string());
         self
     }
 
     /// Add other markup, such as a component rendered on its own.
-    #[never_panics]
     pub fn append(&mut self, other: &Html) -> &mut Html {
         self.out.push_str(&other.out);
         self
@@ -99,7 +66,6 @@ impl Html {
     /// Add `<name attributes>`, then what `body` adds, then `</name>`. A
     /// void element such as `img` gets no body and no closing tag; use
     /// [`Html::void`] for those.
-    #[never_panics]
     pub fn element<F>(&mut self, name: &'static str, attributes: &[(&'static str, &str)], body: F) -> &mut Html
     where
         F: FnOnce(&mut Html),
@@ -116,7 +82,6 @@ impl Html {
     }
 
     /// Add `<name attributes>` with escaped `text` inside.
-    #[never_panics]
     pub fn element_text(&mut self, name: &'static str, attributes: &[(&'static str, &str)], text: &str) -> &mut Html {
         self.element(name, attributes, |inner| {
             inner.text(text);
@@ -124,13 +89,11 @@ impl Html {
     }
 
     /// Add a void element such as `<img>`, `<input>`, or `<meta>`.
-    #[never_panics]
     pub fn void(&mut self, name: &'static str, attributes: &[(&'static str, &str)]) -> &mut Html {
         self.open(name, attributes);
         self
     }
 
-    #[never_panics]
     fn open(&mut self, name: &'static str, attributes: &[(&'static str, &str)]) {
         self.out.push('<');
         self.out.push_str(name);
@@ -155,43 +118,36 @@ impl Html {
     }
 
     /// The markup.
-    #[never_panics]
     pub fn as_str(&self) -> &str {
         &self.out
     }
 
     /// Byte length of the markup.
-    #[never_panics]
     pub fn len(&self) -> usize {
         self.out.len()
     }
 
     /// Whether nothing has been added.
-    #[never_panics]
     pub fn is_empty(&self) -> bool {
         self.out.is_empty()
     }
 
     /// The markup, as owned text.
-    #[never_panics]
     pub fn into_string(self) -> String {
         self.out
     }
 }
 
-#[never_panics]
 fn is_void(name: &str) -> bool {
     VOID_ELEMENTS.iter().any(|void| void.eq_ignore_ascii_case(name))
 }
 
-#[never_panics]
 fn is_url_attribute(name: &str) -> bool {
     URL_ATTRIBUTES.iter().any(|url| url.eq_ignore_ascii_case(name))
 }
 
 /// Relative URLs, fragments, and `http`, `https`, and `mailto` URLs. Anything
 /// with another scheme, such as `javascript:` or `data:`, is unsafe.
-#[never_panics]
 fn is_safe_url(value: &str) -> bool {
     // Browsers ignore leading spaces and control bytes, and tabs and
     // newlines anywhere, when they read a scheme.
@@ -214,7 +170,6 @@ fn is_safe_url(value: &str) -> bool {
 }
 
 /// `text` escaped for an element's content.
-#[never_panics]
 pub fn escape_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     escape_text_into(text, &mut out);
@@ -222,26 +177,22 @@ pub fn escape_text(text: &str) -> String {
 }
 
 /// `value` escaped for a double-quoted attribute value.
-#[never_panics]
 pub fn escape_attribute(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     escape_attribute_into(value, &mut out);
     out
 }
 
-#[never_panics]
 fn escape_text_into(text: &str, out: &mut String) {
     escape_into(text, out);
 }
 
-#[never_panics]
 fn escape_attribute_into(value: &str, out: &mut String) {
     escape_into(value, out);
 }
 
 /// Escape `&`, `<`, `>`, `"`, and `'`, which is safe in both contexts. Runs
 /// of plain text are copied whole.
-#[never_panics]
 fn escape_into(text: &str, out: &mut String) {
     let bytes = text.as_bytes();
     let mut copied = 0;
@@ -370,7 +321,6 @@ mod tests {
     }
 
     /// A component and a page that the compiler proves never panic.
-    #[never_panics]
     fn counted(page: &mut Html, title: &str, count: i64) {
         page.element("p", &[("class", "count")], |p| {
             p.text(title).text(": ").number(count);

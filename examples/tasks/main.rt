@@ -8,17 +8,18 @@
 //! http://127.0.0.1:3000.
 
 #![dialect(Rust)]
+#![never_panics]
 
 use std::env;
 use std::net::SocketAddr;
 use std::path::Path as FilePath;
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use axum::http::{HeaderMap, Response, StatusCode};
-use axum::{Cookies, Form, FromForm, IntoResponse, Path, ServeConfig, State};
+use axum::http::{HeaderMap, Response};
+use axum::{with, Cookies, Form, FromForm, HttpError, IntoResponse, Mutex, Path, ServeConfig, State, With};
 use json::ToJson;
-use web::{is_fragment, redirect, Assets, Html, Sessions};
+use web::{is_fragment, redirect, Assets, Html, Sessions, Site};
 
 #[derive(Clone)]
 struct Task {
@@ -30,9 +31,24 @@ struct Task {
 struct App {
     tasks: Arc<Mutex<Vec<Task>>>,
     sessions: Sessions,
+    assets: Arc<Assets>,
     /// Stylesheet and script tags, written once at start.
     head: Html,
 }
+
+impl Site for App {}
+
+web::routes! { App {
+    /// The list
+    GET "/" public => home,
+    /// Add a task
+    POST "/tasks" public => add,
+    /// Finish a task, or open it again
+    POST "/tasks/{id}/toggle" public => toggle,
+    POST "/sign-in" public => sign_in,
+    POST "/sign-out" public => sign_out,
+    GET "/assets/{file}" public => asset,
+} }
 
 /// The island's props.
 #[derive(ToJson)]
@@ -51,13 +67,9 @@ struct SignIn {
     name: String,
 }
 
-/// One task. Proved never to panic.
-#[never_panics]
+/// One task.
 fn task_item(list: &mut Html, id: usize, task: &Task) {
-    let id = i64::try_from(id).unwrap_or(i64::MAX);
-    let mut toggle = String::from("/tasks/");
-    toggle.push_str(Html::new().number(id).as_str());
-    toggle.push_str("/toggle");
+    let toggle = format!("/tasks/{id}/toggle");
     list.element("li", &[("class", if task.done { "done" } else { "open" })], |item| {
         item.element_text("span", &[], &task.title);
         item.element("form", &[("method", "post"), ("action", toggle.as_str()), ("data-target", "#tasks"), ("data-swap", "outer")], |form| {
@@ -82,13 +94,6 @@ fn task_list(tasks: &[Task]) -> Html {
         });
     });
     out
-}
-
-fn tasks(app: &App) -> Vec<Task> {
-    match app.tasks.lock() {
-        Ok(tasks) => tasks.clone(),
-        Err(poisoned) => poisoned.into_inner().clone(),
-    }
 }
 
 fn home(State(app): State<App>, cookies: Cookies) -> Html {
@@ -120,7 +125,7 @@ fn home(State(app): State<App>, cookies: Cookies) -> Html {
                 form.void("input", &[("name", "title"), ("placeholder", "New task"), ("required", "")]);
                 form.element_text("button", &[], "Add");
             });
-            body.append(&task_list(&tasks(&app)));
+            body.append(&task_list(&app.tasks.lock()));
         });
     });
     page
@@ -129,67 +134,54 @@ fn home(State(app): State<App>, cookies: Cookies) -> Html {
 /// After a change: the list for the runtime, or a redirect for a plain form.
 fn changed(app: &App, headers: &HeaderMap) -> Response {
     if is_fragment(headers) {
-        task_list(&tasks(app)).into_response()
+        task_list(&app.tasks.lock()).into_response()
     } else {
         redirect("/")
     }
 }
 
-fn add(State(app): State<App>, headers: HeaderMap, Form(new): Form<NewTask>) -> Response {
+fn add(State(app): State<App>, headers: HeaderMap, Form(new): Form<NewTask>) -> Result<Response, HttpError> {
     let title = new.title.trim();
     if title.is_empty() || title.len() > 200 {
-        return (StatusCode::UNPROCESSABLE_ENTITY, "a title is 1 to 200 characters").into_response();
+        return Err(HttpError::bad_request("a title is 1 to 200 characters"));
     }
-    if let Ok(mut tasks) = app.tasks.lock() {
-        tasks.push(Task { title: title.to_string(), done: false });
+    app.tasks.lock().push(Task { title: title.to_string(), done: false });
+    Ok(changed(&app, &headers))
+}
+
+fn toggle(State(app): State<App>, headers: HeaderMap, Path(id): Path<usize>) -> Response {
+    if let Some(task) = app.tasks.lock().get_mut(id) {
+        task.done = !task.done;
     }
     changed(&app, &headers)
 }
 
-fn toggle(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let (Ok(id), Ok(mut tasks)) = (id.parse::<usize>(), app.tasks.lock()) {
-        if let Some(task) = tasks.get_mut(id) {
-            task.done = !task.done;
-        }
-    }
-    changed(&app, &headers)
-}
-
-fn sign_in(State(app): State<App>, Form(form): Form<SignIn>) -> Response {
-    let mut response = redirect("/");
+fn sign_in(State(app): State<App>, Form(form): Form<SignIn>) -> With<Response> {
     let name: String = form.name.trim().chars().take(40).collect();
-    if !name.is_empty() {
-        app.sessions.start(&mut response, &name);
+    if name.is_empty() {
+        return with(redirect("/"));
     }
-    response
+    with(redirect("/")).cookie(app.sessions.start(&name))
 }
 
-fn sign_out(State(app): State<App>) -> Response {
-    let mut response = redirect("/");
-    app.sessions.end(&mut response);
-    response
+fn sign_out(State(app): State<App>) -> With<Response> {
+    with(redirect("/")).cookie(app.sessions.end())
+}
+
+fn asset(State(app): State<App>, Path(file): Path<String>, headers: HeaderMap) -> Response {
+    app.assets.respond(&file, &headers)
 }
 
 fn main() -> ExitCode {
-    let Ok(key) = env::var("TASKS_SESSION_KEY") else {
-        eprintln!("tasks: set TASKS_SESSION_KEY to at least 32 secret bytes");
-        return ExitCode::FAILURE;
-    };
-    let sessions = match Sessions::new(key.as_bytes()) {
-        Ok(sessions) => sessions.cookie_name("tasks"),
-        Err(why) => {
-            eprintln!("tasks: {why}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let assets_dir = env::var("TASKS_ASSETS").unwrap_or_else(|_| "examples/tasks/assets".to_string());
-    let mut assets = match Assets::load_dir("/assets", FilePath::new(&assets_dir)) {
-        Ok(assets) => assets,
-        Err(error) => {
-            eprintln!("tasks: cannot read {assets_dir}: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
+    axum::exit(run())
+}
+
+fn run() -> Result<(), String> {
+    let key = env::var("TASKS_SESSION_KEY").map_err(|_| "set TASKS_SESSION_KEY to at least 32 secret bytes")?;
+    let sessions = Sessions::new(key.as_bytes())?.cookie_name("tasks");
+    let dir = env::var("TASKS_ASSETS").unwrap_or_else(|_| "examples/tasks/assets".to_string());
+    let mut assets =
+        Assets::load_dir("/assets", FilePath::new(&dir)).map_err(|error| format!("cannot read {dir}: {error}"))?;
     assets.add_runtime();
     let mut head = Html::new();
     if let Some(css) = assets.path("app.css") {
@@ -200,25 +192,7 @@ fn main() -> ExitCode {
             head.append(&tag);
         }
     }
-    let app = App { tasks: Arc::new(Mutex::new(Vec::new())), sessions, head };
-    let router = web::router(app)
-        .get("/", home)
-        .public()
-        .post("/tasks", add)
-        .public()
-        .post("/tasks/{id}/toggle", toggle)
-        .public()
-        .post("/sign-in", sign_in)
-        .public()
-        .post("/sign-out", sign_out)
-        .public();
-    let router = assets.route(router);
+    let app = App { tasks: Arc::new(Mutex::new(Vec::new())), sessions, assets: Arc::new(assets), head };
     let port = env::var("PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(3000);
-    match axum::run(SocketAddr::from(([127, 0, 0, 1], port)), router, ServeConfig::new()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("tasks: {error}");
-            ExitCode::FAILURE
-        }
-    }
+    axum::run(app, SocketAddr::from(([127, 0, 0, 1], port)), ServeConfig::new()).map_err(|error| error.to_string())
 }

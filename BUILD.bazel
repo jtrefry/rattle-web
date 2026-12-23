@@ -13,18 +13,37 @@ DEPS = [
 
 rattle_library(
     name = "web",
+    const_eval = True,
+    # A test that fails has to panic. The library itself may not.
+    unproved_tests = [
+        "assets-tests",
+        "headers-tests",
+        "html-tests",
+        "island-tests",
+        "passkey-tests",
+        "response-tests",
+        "runtime-tests",
+        "session-tests",
+        "signed_in-tests",
+        "stream-tests",
+        "typescript-tests",
+    ],
     deps = DEPS,
 )
 
 rattle_test(
     name = "web_test",
+    const_eval = True,
     size = "small",
     crate = ":web",
+    # Only the test modules above go unproved. `:web` is proved in full.
+    proved = False,
 )
 
 # JSON routes with a TypeScript client, as in GUIDE.md step 8.
 rattle_binary(
     name = "typed",
+    const_eval = True,
     root = "examples/typed/main.rt",
     srcs = ["examples/typed/main.rt"],
     deps = DEPS + [
@@ -36,6 +55,7 @@ rattle_binary(
 # The example app that GUIDE.md builds.
 rattle_binary(
     name = "tasks",
+    const_eval = True,
     root = "examples/tasks/main.rt",
     srcs = ["examples/tasks/main.rt"],
     deps = DEPS + [

@@ -7,7 +7,7 @@
 - Build a feature only when an app needs it. Put it in the library that owns it: HTTP pieces in `rattle-http`, extractors in `rattle-axum`, page types here.
 - Make each change as fast and lean as it can be: one buffer per response, few copies, work done once at startup rather than per request.
 - Secure by default. The unsafe path needs a named, searchable call.
-- Keep the library proved. Do not add `proved = False` targets.
+- Keep the library and the examples proved, and never able to panic. Only the test modules go unproved: they are named in `unproved_tests`, and the test rule alone says `proved = False`.
 - Use the Rust dialect, Bazel, and MIT headers: copyright 2026 James Trefry.
 - Write unit tests and integration tests. A change is done when `bazel test //...` passes.
 - When a goal is done, update the README progress count, percent, and checklist.

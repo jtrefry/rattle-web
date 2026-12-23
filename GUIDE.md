@@ -19,7 +19,7 @@ rattle-web/
 my-app/            your app
 ```
 
-`my-app/MODULE.bazel` declares each library as `rattle-web/MODULE.bazel` does: a `bazel_dep` and a `local_path_override` with a relative path such as `../rattle-web`. Add `rattle_web` the same way. Rattle has no crate registry, so pin each clone to a release tag or commit.
+`my-app/MODULE.bazel` declares each library as `rattle-web/MODULE.bazel` does: a `bazel_dep` and a `local_path_override` with a relative path such as `../rattle-web`. Add `rattle_web` the same way. Rattle has no crate registry, so pin each clone to a release tag or commit. Copy `rattle-web/proofs/Lib.antt` to `my-app/proofs/Lib.antt`: with it, the compiler proves ordinary code by itself.
 
 `my-app/BUILD.bazel`:
 
@@ -28,6 +28,7 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "tasks",
+    const_eval = True,
     root = "src/main.rt",
     srcs = ["src/main.rt"],
     deps = [
@@ -46,14 +47,22 @@ Check: `bazel build //:tasks` reaches the compiler, and fails only because `src/
 
 ```rust
 #![dialect(Rust)]
+#![never_panics]
 
-use std::io;
 use std::net::SocketAddr;
+use std::process::ExitCode;
 use axum::{ServeConfig, State};
-use web::Html;
+use web::{Html, Site};
 
 #[derive(Clone)]
 struct App {}
+
+impl Site for App {}
+
+web::routes! { App {
+    /// The list
+    GET "/" public => home,
+} }
 
 fn home(State(_app): State<App>) -> Html {
     let mut page = Html::new();
@@ -68,21 +77,20 @@ fn home(State(_app): State<App>) -> Html {
     page
 }
 
-fn main() -> io::Result<()> {
-    let router = web::router(App {}).get("/", home).public();
-    axum::run(SocketAddr::from(([127, 0, 0, 1], 3000)), router, ServeConfig::new())
+fn main() -> ExitCode {
+    axum::exit(axum::run(App {}, SocketAddr::from(([127, 0, 0, 1], 3000)), ServeConfig::new()))
 }
 ```
 
-`Html` escapes every text and attribute value, drops `on*` attributes, and turns `javascript:` and other unsafe URLs into `about:invalid`. There is no way to write raw markup except `Html::trusted`, so a search for `trusted` finds every place that needs review. Returning `Html` sends the page with the security headers: a strict Content Security Policy, `nosniff`, `X-Frame-Options: DENY`, and others.
+`Html` escapes every text and attribute value, drops `on*` attributes, and turns `javascript:` and other unsafe URLs into `about:invalid`. There is no way to write raw markup except `Html::trusted`, so a search for `trusted` finds every place that needs review. `web::routes!` sends every response with the security headers: a strict Content Security Policy, `nosniff`, `X-Frame-Options: DENY`, and others.
 
-`web::router` is `axum::Router::from_state` with `require_same_origin` on, which refuses cross-site posts with `403`. That is the CSRF protection, so forms need no hidden tokens. It is also closed: a route must say `.public()` or take a signed-in caller (step 8), or `run` refuses to start and names the route.
+`web::routes!` is the list of routes, with a comment on each to say what it is for. It refuses cross-site posts with `403`. That is the CSRF protection, so forms need no hidden tokens. A route must say `public` or start with a signed-in caller (step 8), or the build fails.
 
 Check: `bazel run //:tasks`, then `curl -i http://127.0.0.1:3000/` shows `200`, the `Content-Security-Policy` header, and the page.
 
-## 2. Components that never panic
+## 2. Code that never panics
 
-A panic in Rattle aborts the whole process, so one bad handler takes the server down for every user. Write components as plain functions marked `#[never_panics]`, and the compiler proves they cannot panic:
+A panic in Rattle aborts the whole process, so one bad handler takes the server down for every user. `#![never_panics]` at the top of the file makes the compiler prove that nothing in the app can panic. Components are plain functions that write into a `&mut Html`:
 
 ```rust
 #[derive(Clone)]
@@ -91,12 +99,8 @@ struct Task {
     done: bool,
 }
 
-#[never_panics]
 fn task_item(list: &mut Html, id: usize, task: &Task) {
-    let id = i64::try_from(id).unwrap_or(i64::MAX);
-    let mut toggle = String::from("/tasks/");
-    toggle.push_str(Html::new().number(id).as_str());
-    toggle.push_str("/toggle");
+    let toggle = format!("/tasks/{id}/toggle");
     list.element("li", &[("class", if task.done { "done" } else { "open" })], |item| {
         item.element_text("span", &[], &task.title);
         item.element("form", &[("method", "post"), ("action", toggle.as_str())], |form| {
@@ -106,27 +110,18 @@ fn task_item(list: &mut Html, id: usize, task: &Task) {
 }
 ```
 
-If the build says "`task_item` has goals that proofs/ doesn't answer", something in it could panic. The README's table "Handlers that never panic" lists the usual causes and what to write instead: `get` for indexing, `saturating_add` for `+`, `Html::number` for `format!`.
-
-Mark what you can. Code that locks a `Mutex` or formats with `format!` cannot be marked yet, so keep it small and in the handler, and keep rendering in marked components.
+If the build says "`task_item` has goals that its tactic doesn't prove", something on the line it names could panic. The README's table "Apps that never panic" lists the usual causes and what to write instead: `get` for indexing, `saturating_add` for `+`, `?` for `unwrap`.
 
 Check: `bazel build //:tasks` passes. Then add `let _ = task.title.as_bytes()[999];` to `task_item` and see the build refuse it. Take it out again.
 
 ## 3. State and a list
 
-Shared state goes in the `App` the router holds. Handlers get a clone through `State`, so wrap anything mutable in `Arc<Mutex<...>>`:
+Shared state goes in `App`. Handlers get a clone through `State`, so wrap anything large in `Arc`, and anything mutable in `Arc<Mutex<...>>` with `axum::Mutex`, whose `lock()` cannot fail:
 
 ```rust
 #[derive(Clone)]
 struct App {
     tasks: Arc<Mutex<Vec<Task>>>,
-}
-
-fn tasks(app: &App) -> Vec<Task> {
-    match app.tasks.lock() {
-        Ok(tasks) => tasks.clone(),
-        Err(poisoned) => poisoned.into_inner().clone(),
-    }
 }
 
 fn task_list(tasks: &[Task]) -> Html {
@@ -142,15 +137,15 @@ fn task_list(tasks: &[Task]) -> Html {
 }
 ```
 
-In `home`, add the list with `body.append(&task_list(&tasks(&app)))`. A real app keeps its data in a database; `rattle-postgres` has a client, and `rattle-tiny-api` shows a store behind a trait.
+In `home`, add the list with `body.append(&task_list(&app.tasks.lock()))`. A real app keeps its data in a database; `rattle-postgres` has a client, and `rattle-tiny-api` shows a store behind a trait.
 
 ## 4. Forms
 
 Derive `FromForm` for what a form sends, and take it with the `Form` extractor:
 
 ```rust
-use axum::{Form, FromForm, IntoResponse};
-use axum::http::{Response, StatusCode};
+use axum::{Form, FromForm, HttpError};
+use axum::http::Response;
 use web::redirect;
 
 #[derive(FromForm)]
@@ -158,21 +153,19 @@ struct NewTask {
     title: String,
 }
 
-fn add(State(app): State<App>, Form(new): Form<NewTask>) -> Response {
+fn add(State(app): State<App>, Form(new): Form<NewTask>) -> Result<Response, HttpError> {
     let title = new.title.trim();
     if title.is_empty() || title.len() > 200 {
-        return (StatusCode::UNPROCESSABLE_ENTITY, "a title is 1 to 200 characters").into_response();
+        return Err(HttpError::bad_request("a title is 1 to 200 characters"));
     }
-    if let Ok(mut tasks) = app.tasks.lock() {
-        tasks.push(Task { title: title.to_string(), done: false });
-    }
-    redirect("/")
+    app.tasks.lock().push(Task { title: title.to_string(), done: false });
+    Ok(redirect("/"))
 }
 ```
 
 Fields can be `String`, integers, `bool` (a checkbox: present means checked), `Option<T>` (absent or blank is `None`), and `Vec<String>` (every value). A missing, repeated, or malformed field answers `422` and names the field, such as `{"error":"title: missing field"}`. A body that is not a form answers `415`. `redirect` answers `303 See Other`, and only to a path on this site.
 
-Add the form to the page and the route to the router:
+Add the form to the page, and the route to the table:
 
 ```rust
 body.element("form", &[("method", "post"), ("action", "/tasks")], |form| {
@@ -182,14 +175,15 @@ body.element("form", &[("method", "post"), ("action", "/tasks")], |form| {
 ```
 
 ```rust
-let router = web::router(app).get("/", home).public().post("/tasks", add).public();
+    /// Add a task
+    POST "/tasks" public => add,
 ```
 
 Check: the form adds tasks in a browser with JavaScript turned off. `curl -X POST -H 'Origin: https://evil.test' -d title=x http://127.0.0.1:3000/tasks` answers `403`.
 
 ## 5. Updates without reloads
 
-Load the runtime, then mark what should update in place. In `main`, before building the router:
+Load the runtime, then mark what should update in place. In `main`, before `axum::run`:
 
 ```rust
 let mut assets = Assets::new("/assets");
@@ -200,21 +194,29 @@ if let Some(tag) = assets.script("rattle.js") {
 }
 ```
 
-Keep `head` in `App` and append it in the page's `<head>`. Serve the assets with `let router = assets.route(router);`. `assets.script` writes a module script tag with the file's hashed path and an `integrity` hash, so the browser runs only the bytes the server hashed. Assets are cached for a year, sent gzipped when that is smaller, and renamed when they change.
+Keep `head` and an `Arc` of the assets in `App`, and append `head` in the page's `<head>`. Serve the files with `GET "/assets/{file}" public => asset`:
+
+```rust
+fn asset(State(app): State<App>, Path(file): Path<String>, headers: HeaderMap) -> Response {
+    app.assets.respond(&file, &headers)
+}
+```
+
+`assets.script` writes a module script tag with the file's hashed path and an `integrity` hash, so the browser runs only the bytes the server hashed. Assets are cached for a year, sent gzipped when that is smaller, and renamed when they change.
 
 Give the form `("data-target", "#tasks"), ("data-swap", "outer")`. The runtime now submits it with `fetch` and replaces the `#tasks` section with the response. Answer the runtime with just the list, and a plain form with the redirect:
 
 ```rust
 fn changed(app: &App, headers: &HeaderMap) -> Response {
     if is_fragment(headers) {
-        task_list(&tasks(app)).into_response()
+        task_list(&app.tasks.lock()).into_response()
     } else {
         redirect("/")
     }
 }
 ```
 
-Take `headers: HeaderMap` in `add` and return `changed(&app, &headers)`. Do the same for the toggle form in `task_item`, with a `toggle` handler on `/tasks/{id}/toggle` that takes `Path(id): Path<String>` and parses it with `id.parse::<usize>()`.
+Take `headers: HeaderMap` in `add` and return `Ok(changed(&app, &headers))`. Do the same for the toggle form in `task_item`, with a `toggle` handler on `/tasks/{id}/toggle` that takes `Path(id): Path<usize>`. Anything else in the path is a `404`.
 
 Put `("data-boost", "")` on `<body>` to make same-site links fetch the next page, swap the body, and prefetch on hover. The README lists every attribute.
 
@@ -226,18 +228,17 @@ A session holds one short value, such as a user name or id, in a signed cookie. 
 
 ```rust
 use web::Sessions;
-use axum::Cookies;
+use axum::{with, Cookies, With};
 
 // In main: the key is at least 32 secret bytes, from the environment.
 let sessions = Sessions::new(key.as_bytes())?.cookie_name("tasks");
 
-fn sign_in(State(app): State<App>, Form(form): Form<SignIn>) -> Response {
-    let mut response = redirect("/");
+fn sign_in(State(app): State<App>, Form(form): Form<SignIn>) -> With<Response> {
     let name: String = form.name.trim().chars().take(40).collect();
-    if !name.is_empty() {
-        app.sessions.start(&mut response, &name);
+    if name.is_empty() {
+        return with(redirect("/"));
     }
-    response
+    with(redirect("/")).cookie(app.sessions.start(&name))
 }
 
 fn home(State(app): State<App>, cookies: Cookies) -> Html {
@@ -246,7 +247,7 @@ fn home(State(app): State<App>, cookies: Cookies) -> Html {
 }
 ```
 
-Session cookies are `HttpOnly`, `Secure`, and `SameSite=Lax`, and expire in seven days unless `lifetime` says otherwise. A changed, foreign, or expired cookie reads as `None`. `sessions.end(&mut response)` signs out. Changing the key ends every session at once.
+Session cookies are `HttpOnly`, `Secure`, and `SameSite=Lax`, and expire in seven days unless `lifetime` says otherwise. A changed, foreign, or expired cookie reads as `None`. `.cookie(app.sessions.end())` signs out. Changing the key ends every session at once.
 
 Never put the key in source code. The example reads `TASKS_SESSION_KEY` and refuses to start without it.
 
@@ -289,7 +290,7 @@ The CSP holds islands to two rules. Scripts load only from this origin, so vendo
 
 An app with a lot of code in the browser, such as a game or an editor, talks JSON. Describe each message once, as a Rattle type, and make the browser's half from it. [`examples/typed/main.rt`](examples/typed/main.rt) is the whole example, and the [Rattle Trail](https://github.com/jtrefry/rattle-trail) game is built this way.
 
-**Say who is calling once.** Implement `Accounts` on the app's state. A handler that takes `SignedIn` then never runs for anybody else:
+**Say who is calling once.** Implement `Accounts` on the app's state. A handler that starts with `SignedIn` then never runs for anybody else:
 
 ```rust
 use axum::{Cookies, HttpError, Json, State};
@@ -317,25 +318,28 @@ struct Task {
 }
 
 fn add(
-    State(app): State<App>,
     SignedIn(name): SignedIn<String>,
+    State(app): State<App>,
     Json(task): Json<Task>,
 ) -> Result<Json<Task>, HttpError> {
     // Keep it, or refuse with HttpError::conflict("That task is on the list.")
 }
 
-let router = web::router(app)
-    .get("/health", health).public()
-    .post("/tasks", add).doc("Add a task");
+web::routes! { App {
+    /// Whether the process answers
+    GET "/health" public => health,
+    /// Add a task
+    POST "/tasks" => add,
+} }
 ```
 
-A route that takes neither `SignedIn` nor `.public()` stops the server from starting.
+A route that does not say `public` needs a handler that starts with `SignedIn`, or the build fails: its arguments don't implement `StartsWithCaller`.
 
 **Print the client, and commit it.** In `main`, before the server listens:
 
 ```rust
-if std::env::args().nth(1).as_deref() == Some("typescript") {
-    print!("{}", web::typescript(&router));
+if axum::argument(1).as_deref() == Some("typescript") {
+    axum::print(&web::typescript::<App>());
     return Ok(());
 }
 ```
@@ -350,7 +354,7 @@ const task = await api("POST /tasks", { title: "Water the ferns" });
 
 The compiler checks the route, the body, and how the answer is used. The browser checks each answer when it arrives. A refusal is thrown as an `ApiError` with the server's own message, ready to show.
 
-**Live messages** work the same way. Give a WebSocket route `.messages::<ToServer, ToBrowser>()`, where both are enums that derive `Schema`, and call `connect("/ws", hear)` in the browser.
+**Live messages** work the same way. A handler that takes `WebSocketUpgrade<ToServer, ToBrowser>`, where both are enums that derive `Schema`, has them checked on both sides. Call `connect("/ws", hear)` in the browser.
 
 Check: write the client again in CI and run `git diff --exit-code src/api.ts`, then `tsc` with `strict`. A change to one side only now fails the build.
 
@@ -358,15 +362,15 @@ Check: write the client again in CI and run `git diff --exit-code src/api.ts`, t
 
 - **TLS.** Rattle has none yet. Put the app behind a proxy or load balancer that terminates HTTPS, such as Caddy, nginx, or a cloud load balancer, and bind the app to `127.0.0.1` or a private network.
 - **Keys.** Give `TASKS_SESSION_KEY` from a secret store.
-- **Restarts.** A panic in unmarked code still stops the process. Run it under something that restarts it, such as systemd with `Restart=always` or a container platform.
+- **Restarts.** No code in the app panics, but running out of memory still ends the process. Run it under something that restarts it, such as systemd with `Restart=always` or a container platform.
 - **Data.** The example keeps tasks in memory. Use a database for anything real.
 
 ## Rules for agents
 
-- Keep rendering in `#[never_panics]` components. If one will not prove, use the fix table in the README rather than removing the mark.
+- Keep `#![never_panics]`. If a function will not prove, use the fix table in the README rather than removing the mark.
 - Never call `Html::trusted` on anything a user can influence.
 - Take input through typed extractors (`Form`, `Json`, `Path`, `Query`), and answer with the error they give.
-- Take the caller from `SignedIn`, never from the body or the path. Mark a route `.public()` only when strangers may call it.
+- Take the caller from `SignedIn`, never from the body or the path. Mark a route `public` only when strangers may call it.
 - Describe JSON with types that derive `Schema`, not with `Value`. Never edit the generated client, and never write `fetch` beside it.
-- Every handler that changes state is a POST, PUT, or DELETE behind `web::router`, never a GET.
+- Every handler that changes state is a POST, PUT, or DELETE in `web::routes!`, never a GET.
 - Check each step with the command it names before going on.

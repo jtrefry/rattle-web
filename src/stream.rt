@@ -4,58 +4,90 @@
 //! Pages sent section by section.
 
 use axum::http::{Response, StatusCode};
+use axum::json::Types;
+use axum::{Answered, Call, FromRequest, HttpError, Operation, Parts, Stream};
 
-use crate::headers::secure;
 use crate::html::Html;
 
-/// A page whose sections are sent as each is rendered.
+/// Extractor for a page whose sections are sent as each is ready.
 ///
-/// Pass the head and page shell first, then slow sections. `sections` is
-/// lazy, so a section that reads a database renders only once the earlier
-/// ones are on the wire, and the browser fetches CSS and fonts meanwhile.
+/// Send the head and the page's shell first, then the slow sections. The
+/// browser fetches CSS and fonts meanwhile.
 ///
 /// ```rust
-/// let parts = [Part::Shell, Part::Tasks, Part::Footer];
-/// web::stream(parts.into_iter().map(move |part| render(part, &db)))
+/// fn report(State(app): State<App>, page: HtmlStream) -> Result<Answered, HttpError> {
+///     let mut page = page.start()?;
+///     page.send(&shell())?;
+///     page.send(&slow_table(&app))?;
+///     page.finish()
+/// }
 /// ```
-pub fn stream<I>(sections: I) -> Response
-where
-    I: IntoIterator<Item = Html> + 'static,
-    I::IntoIter: Send + 'static,
-{
-    let mut sections = sections.into_iter();
-    let mut response = Response::streaming(StatusCode::OK, move || {
-        sections.next().map(|section| Ok(section.into_string().into_bytes()))
-    });
-    response.set_header("Content-Type", "text/html; charset=utf-8");
-    secure(&mut response);
-    response
+pub struct HtmlStream(Stream);
+
+impl<S> FromRequest<S> for HtmlStream {
+    fn from_request(call: &mut Call, state: &S) -> Result<HtmlStream, Response> {
+        <Stream as FromRequest<S>>::from_request(call, state).map(HtmlStream)
+    }
+
+    fn describe(_operation: &mut Operation, _types: &mut Types) {}
+}
+
+impl HtmlStream {
+    /// Send `200 OK` and the headers, and get ready for the sections.
+    pub fn start(self) -> Result<Sections, HttpError> {
+        let mut head = Response::new(StatusCode::OK, Vec::new());
+        head.set_header("Content-Type", "text/html; charset=utf-8");
+        Ok(Sections(self.0.start(head)?))
+    }
+}
+
+/// A page on its way out.
+pub struct Sections(Parts);
+
+impl Sections {
+    /// Send one section now. It fails once the browser has gone.
+    pub fn send(&mut self, section: &Html) -> Result<(), HttpError> {
+        self.0.send(section.as_str().as_bytes())
+    }
+
+    /// End the page.
+    pub fn finish(self) -> Result<Answered, HttpError> {
+        self.0.finish()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
+    use axum::http::{HeaderMap, Method, Request, Uri, Version, Wire};
+    use axum::Service;
+
+    struct App;
+
+    impl crate::Site for App {}
+
+    fn numbers(page: HtmlStream) -> Result<Answered, HttpError> {
+        let mut page = page.start()?;
+        for index in 0..3i64 {
+            let mut section = Html::new();
+            section.element("p", &[], |p| {
+                p.number(index);
+            });
+            page.send(&section)?;
+        }
+        page.finish()
+    }
+
+    crate::routes! { App { GET "/" public => numbers } }
 
     #[test]
-    fn sections_render_only_when_pulled() {
-        let rendered = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&rendered);
-        let mut response = stream((0..3).map(move |index| {
-            counter.fetch_add(1, Ordering::SeqCst);
-            let mut section = Html::new();
-            section.element_text("p", &[], &index.to_string());
-            section
-        }));
-        assert!(response.is_streaming());
-        assert_eq!(rendered.load(Ordering::SeqCst), 0);
-        assert_eq!(response.headers().get("x-frame-options"), Some("DENY"));
-        let mut body = response.take_stream().unwrap();
-        assert_eq!(body.next_chunk().unwrap().unwrap(), b"<p>0</p>");
-        assert_eq!(rendered.load(Ordering::SeqCst), 1);
-        assert_eq!(body.next_chunk().unwrap().unwrap(), b"<p>1</p>");
-        assert_eq!(body.next_chunk().unwrap().unwrap(), b"<p>2</p>");
-        assert!(body.next_chunk().is_none());
+    fn a_page_in_sections_has_the_security_headers() {
+        let wire = Wire::memory("");
+        let sent = wire.writer().unwrap();
+        let request = Request::new(Method::Get, Uri::parse("/").unwrap(), Version::Http11, HeaderMap::new(), Vec::new());
+        App.answer(&mut Call::over(request, wire));
+        let sent = String::from_utf8(sent.written()).unwrap();
+        assert!(sent.contains("X-Frame-Options: DENY\r\n") && sent.contains("Content-Security-Policy: "));
+        assert!(sent.ends_with("\r\n\r\n8\r\n<p>0</p>\r\n8\r\n<p>1</p>\r\n8\r\n<p>2</p>\r\n0\r\n\r\n"), "{sent}");
     }
 }

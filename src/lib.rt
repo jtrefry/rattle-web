@@ -6,11 +6,15 @@
 //! Build markup with [`Html`]: text and attribute values are always escaped,
 //! tags always balance, and a page renders into one buffer. Components are
 //! plain functions that write into a `&mut Html`. Return an [`Html`] from a
-//! `rattle-axum` handler to send it as a page, with strict security headers.
-//! [`stream`] sends a page section by section. [`Assets`] serves static files
-//! under content-hashed names, gzipped once at startup.
+//! handler to send it as a page, and list the handlers in [`routes!`], which
+//! adds strict security headers and checks who calls. [`HtmlStream`] sends a
+//! page section by section. [`Assets`] serves static files under
+//! content-hashed names, gzipped once at startup.
+//!
+//! The whole library is proved not to panic.
 
 #![dialect(Rust)]
+#![never_panics]
 
 mod assets;
 mod headers;
@@ -25,27 +29,13 @@ mod stream;
 mod typescript;
 
 pub use assets::{Asset, Assets};
-pub use headers::{secure, Headers, CONTENT_SECURITY_POLICY, PAGE_HEADERS};
+pub use axum;
+pub use headers::{guard, Site, CONTENT_SECURITY_POLICY, PAGE_HEADERS};
 pub use html::{escape_attribute, escape_text, Html};
 pub use passkey::{Passkey, PasskeyError, Passkeys};
 pub use response::redirect;
 pub use runtime::{is_fragment, RUNTIME_JS, RUNTIME_NAME};
 pub use session::{Sessions, MIN_KEY_BYTES};
 pub use signed_in::{Accounts, SignedIn};
-pub use stream::stream;
+pub use stream::{HtmlStream, Sections};
 pub use typescript::typescript;
-
-/// A router for a site that holds `state`, secure unless told otherwise:
-///
-/// - Other sites cannot post to it.
-/// - Each route must take [`SignedIn`] or be marked `.public()`.
-/// - Every response gets the security headers, and no cache keeps it unless
-///   the handler says so.
-pub fn router<S>(state: S) -> axum::Router<S> {
-    router_with(state, Headers::new())
-}
-
-/// [`router`], with some of the headers changed.
-pub fn router_with<S>(state: S, headers: Headers) -> axum::Router<S> {
-    axum::Router::from_state(state).require_same_origin().closed().finish(move |response| headers.apply(response))
-}

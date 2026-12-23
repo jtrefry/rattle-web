@@ -7,14 +7,15 @@
 //! `typed typescript` prints the client and stops.
 
 #![dialect(Rust)]
+#![never_panics]
 
-use std::io;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::process::ExitCode;
+use std::sync::Arc;
 
-use axum::{with, Cookies, HttpError, Json, ServeConfig, State, With};
+use axum::{with, Cookies, HttpError, Json, Mutex, ServeConfig, State, With};
 use json::{FromJson, Schema, ToJson};
-use web::{Accounts, Sessions, SignedIn};
+use web::{Accounts, Sessions, SignedIn, Site};
 
 #[derive(Clone)]
 struct App {
@@ -36,6 +37,19 @@ struct Name {
     name: String,
 }
 
+impl Site for App {}
+
+web::routes! { App {
+    /// Whether the process answers
+    GET "/health" public => health,
+    /// Sign in
+    POST "/session" public => sign_in,
+    /// The caller's tasks
+    GET "/tasks" => tasks,
+    /// Add a task
+    POST "/tasks" => add,
+} }
+
 impl Accounts for App {
     type Account = String;
 
@@ -54,21 +68,21 @@ fn sign_in(State(app): State<App>, Json(who): Json<Name>) -> Result<With<Json<Na
     if who.name.is_empty() || who.name.len() > 40 {
         return Err(HttpError::bad_request("A name has 1 to 40 letters."));
     }
-    let name = who.name.clone();
-    Ok(with(Json(who), move |response| app.sessions.start(response, &name)))
+    let session = app.sessions.start(&who.name);
+    Ok(with(Json(who)).cookie(session))
 }
 
-fn tasks(State(app): State<App>, SignedIn(name): SignedIn<String>) -> Json<Vec<Task>> {
-    let tasks = app.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+fn tasks(SignedIn(name): SignedIn<String>, State(app): State<App>) -> Json<Vec<Task>> {
+    let tasks = app.tasks.lock();
     Json(tasks.iter().filter(|(owner, _)| *owner == name).map(|(_, task)| task.clone()).collect())
 }
 
 fn add(
-    State(app): State<App>,
     SignedIn(name): SignedIn<String>,
+    State(app): State<App>,
     Json(task): Json<Task>,
 ) -> Result<Json<Task>, HttpError> {
-    let mut tasks = app.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut tasks = app.tasks.lock();
     if tasks.iter().any(|(owner, known)| *owner == name && known.title == task.title) {
         return Err(HttpError::conflict("That task is on the list."));
     }
@@ -76,19 +90,17 @@ fn add(
     Ok(Json(task))
 }
 
-fn main() -> io::Result<()> {
-    // A real app keeps its key, or every restart signs everybody out.
-    let mut key = [0u8; 32];
-    io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut key)?;
-    let sessions = Sessions::new(&key).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
-    let router = web::router(App { sessions, tasks: Arc::new(Mutex::new(Vec::new())) })
-        .get("/health", health).public()
-        .post("/session", sign_in).public().doc("Sign in")
-        .get("/tasks", tasks).doc("The caller's tasks")
-        .post("/tasks", add).doc("Add a task");
-    if std::env::args().nth(1).as_deref() == Some("typescript") {
-        print!("{}", web::typescript(&router));
+fn main() -> ExitCode {
+    axum::exit(run())
+}
+
+fn run() -> Result<(), String> {
+    if axum::argument(1).as_deref() == Some("typescript") {
+        axum::print(&web::typescript::<App>());
         return Ok(());
     }
-    axum::run(SocketAddr::from(([127, 0, 0, 1], 3000)), router, ServeConfig::new())
+    // A real app keeps its key, or every restart signs everybody out.
+    let key = axum::random_bytes::<32>().map_err(|error| error.to_string())?;
+    let app = App { sessions: Sessions::new(&key)?, tasks: Arc::new(Mutex::new(Vec::new())) };
+    axum::run(app, SocketAddr::from(([127, 0, 0, 1], 3000)), ServeConfig::new()).map_err(|error| error.to_string())
 }

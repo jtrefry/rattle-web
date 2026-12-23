@@ -1,31 +1,32 @@
 // Copyright 2026 James Trefry
 // SPDX-License-Identifier: MIT
 
-//! A TypeScript client made from a router's own types.
+//! A TypeScript client made from an app's own routes and types.
 
 use axum::json::{self, Value};
-use axum::{Operation, Router};
+use axum::{Operation, Service};
 
 /// The part of the client that does not depend on the routes.
 const CLIENT: &str = include_str!("client.ts");
 
-/// A TypeScript module with a type for every JSON type `router` uses, and an
+/// A TypeScript module with a type for every JSON type that `App` uses, and an
 /// `api` function that calls its routes:
 ///
 /// ```ts
 /// const account = await api("PUT /me/username", {username: "ada"});
 /// ```
 ///
-/// A WebSocket route with [`Router::messages`] gets `connect`, whose messages
+/// A route that takes a [`WebSocketUpgrade`](axum::ws::WebSocketUpgrade) gets `connect`, whose messages
 /// are typed and checked the same way.
 ///
 /// The compiler checks the route, the body, and the use of the answer. The
 /// browser checks each answer against the same types when it arrives, so a
 /// value of the wrong shape never gets into the app. Write it to a file from
 /// the app, commit the file, and compare the two in CI.
-pub fn typescript<S>(router: &Router<S>) -> String {
+pub fn typescript<App: Service>() -> String {
+    let service = axum::api::<App>();
     let mut out = String::from("// Made by rattle-web from the server's routes and types. Do not edit.\n");
-    let types = router.types().to_map();
+    let types = service.types().to_map();
     for (name, schema) in &types {
         out.push('\n');
         comment(&mut out, "", schema);
@@ -42,7 +43,7 @@ pub fn typescript<S>(router: &Router<S>) -> String {
             _ => out.push_str(&format!("export type {name} = {};\n", type_of(schema))),
         }
     }
-    let called: Vec<&Operation> = router
+    let called: Vec<&Operation> = service
         .operations()
         .iter()
         .filter(|operation| operation.body.is_some() || operation.answer.is_some())
@@ -62,7 +63,7 @@ pub fn typescript<S>(router: &Router<S>) -> String {
         ));
     }
     out.push_str("}\n\n/** Every WebSocket route, with the messages it takes and sends. */\nexport interface Sockets {\n");
-    let sockets: Vec<(&Operation, &Value, &Value)> = router
+    let sockets: Vec<(&Operation, &Value, &Value)> = service
         .operations()
         .iter()
         .filter_map(|operation| operation.messages.as_ref().map(|(takes, sends)| (operation, takes, sends)))
@@ -185,12 +186,9 @@ fn shape(schema: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
-
-    use axum::http::Response;
     use axum::json::{FromJson, Nothing, Schema, ToJson};
     use axum::ws::WebSocketUpgrade;
-    use axum::{HttpError, Json};
+    use axum::{routes, Answered, Dict, HttpError, Json};
 
     #[derive(FromJson, Schema)]
     struct NewName {
@@ -225,7 +223,7 @@ mod tests {
     #[derive(ToJson, Schema)]
     struct Heard {
         at: (f64, f64),
-        votes: BTreeMap<String, i64>,
+        votes: Dict<String, i64>,
     }
 
     #[derive(ToJson, Schema)]
@@ -234,14 +232,28 @@ mod tests {
         heard(Heard),
     }
 
-    fn live(socket: WebSocketUpgrade) -> Response {
-        socket.on_upgrade(|_| ())
+    fn live(upgrade: WebSocketUpgrade<ToServer, ToBrowser>) -> Result<Answered, HttpError> {
+        upgrade.accept()?;
+        Ok(Answered)
     }
+
+    fn page() -> &'static str {
+        "page"
+    }
+
+    struct App;
+
+    routes! { App {
+        /// Take a */ name
+        PUT "/me/username" public => rename,
+        GET "/" public => page,
+        /// The room
+        GET "/live" public => live,
+    } }
 
     #[test]
     fn a_socket_has_typed_messages() {
-        let router = Router::new().get("/live", live).doc("The room").messages::<ToServer, ToBrowser>();
-        let text = typescript(&router);
+        let text = typescript::<App>();
         for part in [
             "export interface Say {\n  type: \"say\";\n  text: string;\n}",
             "export type ToServer = Say | { type: \"leave\" };",
@@ -256,8 +268,7 @@ mod tests {
 
     #[test]
     fn the_client_has_the_routes_and_types() {
-        let router = Router::new().put("/me/username", rename).doc("Take a */ name").get("/", || "page");
-        let text = typescript(&router);
+        let text = typescript::<App>();
         for part in [
             "/** A player. */\nexport interface Account {\n  /** What others see. */\n  username: string;\n  description?: string | null;\n  ids: Array<number>;\n}",
             "  /** Take a * / name */\n  \"PUT /me/username\": { body: NewName; answer: Account };\n",
