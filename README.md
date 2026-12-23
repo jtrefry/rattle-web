@@ -103,7 +103,9 @@ customElements.define("task-chart", class extends HTMLElement {
 - `Assets`, with `new`, `load_dir`, `add`, `path`, `get`, `respond`, and `route`.
 - `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`.
 - `Passkeys`, with `new`, `issue`, `register`, `verify`, `redeem`, and `site`: sign-in with a face, fingerprint, or device PIN, and no password or email.
-- `router(state)`: a `Router` that refuses cross-site posts.
+- `router(state)`: a `Router` that refuses cross-site posts, sends the security headers with every response, and does not start with a route that neither takes `SignedIn` nor says `.public()`. `router_with(state, headers)` changes some of the headers.
+- `SignedIn`, the extractor for the caller's account, from the `Accounts` trait on the app's state.
+- `typescript(&router)`: a TypeScript client made from the routes' own types. It has a type for each JSON type, `api("PUT /me/username", {username})`, and `connect("/ws", hear)`, and it checks every answer and message as it arrives.
 - `redirect(path)`: `303 See Other` to a path on this site only.
 - `Assets::script(name)`: a module script tag with Subresource Integrity. `Html::island(tag, &props, body)`: a Web Component with JSON props and a fallback.
 - `Assets::add_runtime` adds `rattle.js`; `is_fragment(&headers)` tells a fragment request from a page.
@@ -132,7 +134,7 @@ fn home(State(app): State<App>, cookies: Cookies) -> Html {
     // ...
 }
 
-let router = web::router(app).post("/login", login).get("/", home);
+let router = web::router(app).post("/login", login).public().get("/", home).public();
 ```
 
 A session holds one short value, such as a user id, signed with a key of at least 32 bytes. The server stores nothing. A changed, foreign, or expired cookie reads as no session. Keep the key out of the source, and change it to end every session at once.

@@ -1,0 +1,94 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! The task list of GUIDE.md step 8: JSON routes for signed-in callers, and a
+//! TypeScript client made from the same types.
+//!
+//! `typed typescript` prints the client and stops.
+
+#![dialect(Rust)]
+
+use std::io;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use axum::{with, Cookies, HttpError, Json, ServeConfig, State, With};
+use json::{FromJson, Schema, ToJson};
+use web::{Accounts, Sessions, SignedIn};
+
+#[derive(Clone)]
+struct App {
+    sessions: Sessions,
+    /// Who added each task, and the task.
+    tasks: Arc<Mutex<Vec<(String, Task)>>>,
+}
+
+#[derive(Clone, FromJson, ToJson, Schema)]
+/// Something to do.
+struct Task {
+    title: String,
+    /// When it was finished, if it was.
+    done: Option<i64>,
+}
+
+#[derive(FromJson, ToJson, Schema)]
+struct Name {
+    name: String,
+}
+
+impl Accounts for App {
+    type Account = String;
+
+    fn signed_in(&self, cookies: &Cookies) -> Result<String, HttpError> {
+        self.sessions.read(cookies).ok_or_else(|| HttpError::unauthorized("Sign in first."))
+    }
+}
+
+fn health() -> &'static str {
+    "ok"
+}
+
+/// Anybody may take any name here. A real app checks a passkey: see
+/// `web::Passkeys`.
+fn sign_in(State(app): State<App>, Json(who): Json<Name>) -> Result<With<Json<Name>>, HttpError> {
+    if who.name.is_empty() || who.name.len() > 40 {
+        return Err(HttpError::bad_request("A name has 1 to 40 letters."));
+    }
+    let name = who.name.clone();
+    Ok(with(Json(who), move |response| app.sessions.start(response, &name)))
+}
+
+fn tasks(State(app): State<App>, SignedIn(name): SignedIn<String>) -> Json<Vec<Task>> {
+    let tasks = app.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+    Json(tasks.iter().filter(|(owner, _)| *owner == name).map(|(_, task)| task.clone()).collect())
+}
+
+fn add(
+    State(app): State<App>,
+    SignedIn(name): SignedIn<String>,
+    Json(task): Json<Task>,
+) -> Result<Json<Task>, HttpError> {
+    let mut tasks = app.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+    if tasks.iter().any(|(owner, known)| *owner == name && known.title == task.title) {
+        return Err(HttpError::conflict("That task is on the list."));
+    }
+    tasks.push((name, task.clone()));
+    Ok(Json(task))
+}
+
+fn main() -> io::Result<()> {
+    // A real app keeps its key, or every restart signs everybody out.
+    let mut key = [0u8; 32];
+    io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut key)?;
+    let sessions = Sessions::new(&key).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
+    let router = web::router(App { sessions, tasks: Arc::new(Mutex::new(Vec::new())) })
+        .get("/health", health).public()
+        .post("/session", sign_in).public().doc("Sign in")
+        .get("/tasks", tasks).doc("The caller's tasks")
+        .post("/tasks", add).doc("Add a task");
+    if std::env::args().nth(1).as_deref() == Some("typescript") {
+        print!("{}", web::typescript(&router));
+        return Ok(());
+    }
+    axum::run(SocketAddr::from(([127, 0, 0, 1], 3000)), router, ServeConfig::new())
+}

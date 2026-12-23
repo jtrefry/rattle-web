@@ -47,8 +47,9 @@ Check: `bazel build //:tasks` reaches the compiler, and fails only because `src/
 ```rust
 #![dialect(Rust)]
 
-use std::net::TcpListener;
-use axum::State;
+use std::io;
+use std::net::SocketAddr;
+use axum::{ServeConfig, State};
 use web::Html;
 
 #[derive(Clone)]
@@ -67,16 +68,15 @@ fn home(State(_app): State<App>) -> Html {
     page
 }
 
-fn main() {
-    let router = web::router(App {}).get("/", home);
-    let listener = TcpListener::bind("127.0.0.1:3000").unwrap();
-    axum::serve(listener, router).unwrap();
+fn main() -> io::Result<()> {
+    let router = web::router(App {}).get("/", home).public();
+    axum::run(SocketAddr::from(([127, 0, 0, 1], 3000)), router, ServeConfig::new())
 }
 ```
 
 `Html` escapes every text and attribute value, drops `on*` attributes, and turns `javascript:` and other unsafe URLs into `about:invalid`. There is no way to write raw markup except `Html::trusted`, so a search for `trusted` finds every place that needs review. Returning `Html` sends the page with the security headers: a strict Content Security Policy, `nosniff`, `X-Frame-Options: DENY`, and others.
 
-`web::router` is `axum::Router::from_state` with `require_same_origin` on, which refuses cross-site posts with `403`. That is the CSRF protection, so forms need no hidden tokens.
+`web::router` is `axum::Router::from_state` with `require_same_origin` on, which refuses cross-site posts with `403`. That is the CSRF protection, so forms need no hidden tokens. It is also closed: a route must say `.public()` or take a signed-in caller (step 8), or `run` refuses to start and names the route.
 
 Check: `bazel run //:tasks`, then `curl -i http://127.0.0.1:3000/` shows `200`, the `Content-Security-Policy` header, and the page.
 
@@ -182,7 +182,7 @@ body.element("form", &[("method", "post"), ("action", "/tasks")], |form| {
 ```
 
 ```rust
-let router = web::router(app).get("/", home).post("/tasks", add);
+let router = web::router(app).get("/", home).public().post("/tasks", add).public();
 ```
 
 Check: the form adds tasks in a browser with JavaScript turned off. `curl -X POST -H 'Origin: https://evil.test' -d title=x http://127.0.0.1:3000/tasks` answers `403`.
@@ -285,7 +285,76 @@ Load the folder with `Assets::load_dir("/assets", FilePath::new("assets"))?`, an
 
 The CSP holds islands to two rules. Scripts load only from this origin, so vendor a component library into the assets folder. HTML goes in only through the runtime's policy, so build DOM with `createElement`, `textContent`, and `replaceChildren`, never `innerHTML`.
 
-## 8. Run it in production
+## 8. A typed client for a larger app
+
+An app with a lot of code in the browser, such as a game or an editor, talks JSON. Describe each message once, as a Rattle type, and make the browser's half from it. [`examples/typed/main.rt`](examples/typed/main.rt) is the whole example, and the [Rattle Trail](https://github.com/jtrefry/rattle-trail) game is built this way.
+
+**Say who is calling once.** Implement `Accounts` on the app's state. A handler that takes `SignedIn` then never runs for anybody else:
+
+```rust
+use axum::{Cookies, HttpError, Json, State};
+use json::{FromJson, Schema, ToJson};
+use web::{Accounts, SignedIn};
+
+impl Accounts for App {
+    type Account = String;
+
+    fn signed_in(&self, cookies: &Cookies) -> Result<String, HttpError> {
+        self.sessions.read(cookies).ok_or_else(|| HttpError::unauthorized("Sign in first."))
+    }
+}
+```
+
+**Describe the messages with types.** A doc comment goes below the derive, and becomes the browser's comment:
+
+```rust
+#[derive(Clone, FromJson, ToJson, Schema)]
+/// Something to do.
+struct Task {
+    title: String,
+    /// When it was finished, if it was.
+    done: Option<i64>,
+}
+
+fn add(
+    State(app): State<App>,
+    SignedIn(name): SignedIn<String>,
+    Json(task): Json<Task>,
+) -> Result<Json<Task>, HttpError> {
+    // Keep it, or refuse with HttpError::conflict("That task is on the list.")
+}
+
+let router = web::router(app)
+    .get("/health", health).public()
+    .post("/tasks", add).doc("Add a task");
+```
+
+A route that takes neither `SignedIn` nor `.public()` stops the server from starting.
+
+**Print the client, and commit it.** In `main`, before the server listens:
+
+```rust
+if std::env::args().nth(1).as_deref() == Some("typescript") {
+    print!("{}", web::typescript(&router));
+    return Ok(());
+}
+```
+
+`./bazel-bin/typed typescript > src/api.ts` writes it. In TypeScript:
+
+```ts
+import { api } from "./api.ts";
+
+const task = await api("POST /tasks", { title: "Water the ferns" });
+```
+
+The compiler checks the route, the body, and how the answer is used. The browser checks each answer when it arrives. A refusal is thrown as an `ApiError` with the server's own message, ready to show.
+
+**Live messages** work the same way. Give a WebSocket route `.messages::<ToServer, ToBrowser>()`, where both are enums that derive `Schema`, and call `connect("/ws", hear)` in the browser.
+
+Check: write the client again in CI and run `git diff --exit-code src/api.ts`, then `tsc` with `strict`. A change to one side only now fails the build.
+
+## 9. Run it in production
 
 - **TLS.** Rattle has none yet. Put the app behind a proxy or load balancer that terminates HTTPS, such as Caddy, nginx, or a cloud load balancer, and bind the app to `127.0.0.1` or a private network.
 - **Keys.** Give `TASKS_SESSION_KEY` from a secret store.
@@ -297,5 +366,7 @@ The CSP holds islands to two rules. Scripts load only from this origin, so vendo
 - Keep rendering in `#[never_panics]` components. If one will not prove, use the fix table in the README rather than removing the mark.
 - Never call `Html::trusted` on anything a user can influence.
 - Take input through typed extractors (`Form`, `Json`, `Path`, `Query`), and answer with the error they give.
+- Take the caller from `SignedIn`, never from the body or the path. Mark a route `.public()` only when strangers may call it.
+- Describe JSON with types that derive `Schema`, not with `Value`. Never edit the generated client, and never write `fetch` beside it.
 - Every handler that changes state is a POST, PUT, or DELETE behind `web::router`, never a GET.
 - Check each step with the command it names before going on.
