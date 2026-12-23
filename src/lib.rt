@@ -24,7 +24,7 @@ mod signed_in;
 mod stream;
 mod typescript;
 
-pub use assets::{Asset, Assets};
+pub use assets::{Asset, Assets, Page};
 pub use headers::{secure, Headers, CONTENT_SECURITY_POLICY, PAGE_HEADERS};
 pub use html::{escape_attribute, escape_text, Html};
 pub use passkey::{Passkey, PasskeyError, Passkeys};
