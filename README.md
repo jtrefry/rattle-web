@@ -102,6 +102,7 @@ customElements.define("task-chart", class extends HTMLElement {
 - `secure(response)`, `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
 - `Assets`, with `new`, `load_dir`, `add`, `path`, `get`, `respond`, and `route`.
 - `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`.
+- `Passkeys`, with `new`, `issue`, `register`, `verify`, `redeem`, and `site`: sign-in with a face, fingerprint, or device PIN, and no password or email.
 - `router(state)`: a `Router` that refuses cross-site posts.
 - `redirect(path)`: `303 See Other` to a path on this site only.
 - `Assets::script(name)`: a module script tag with Subresource Integrity. `Html::island(tag, &props, body)`: a Web Component with JSON props and a fallback.
@@ -135,6 +136,28 @@ let router = web::router(app).post("/login", login).get("/", home);
 ```
 
 A session holds one short value, such as a user id, signed with a key of at least 32 bytes. The server stores nothing. A changed, foreign, or expired cookie reads as no session. Keep the key out of the source, and change it to end every session at once.
+
+### Passkeys
+
+```rust
+let passkeys = Passkeys::new("https://example.com", &key)?;
+
+// Add one. The browser passes the challenge to navigator.credentials.create.
+let challenge = passkeys.issue(&format!("create:{user}"))?;
+let passkey = passkeys.register(&format!("create:{user}"), &client_data, &authenticator_data)?;
+
+// Sign in. Look the passkey up by the id the browser sends, then check it.
+let challenge = passkeys.issue("sign-in")?;
+passkeys.verify("sign-in", &stored.public_key, &client_data, &authenticator_data, &signature)?;
+app.sessions.start(&mut response, &stored.user);
+```
+
+The app stores each `Passkey`: an id, a public key, and whether it is backed up. None is a secret. A challenge works once, for one purpose, for five minutes, and is signed, so the server keeps nothing until an answer passes. The used ones are remembered in this process, so run one process for each site, or send a sign-in's two requests to the same one.
+
+- Ask the browser for `alg: -7` (ES256), `userVerification: "required"`, `residentKey: "required"`, and `attestation: "none"`. Send the parts in base64url, with `response.getAuthenticatorData()` for a new passkey.
+- Passkeys belong to the host for good. Choose the domain first.
+- `backed_up` is false for a passkey that lives on one device. Ask for a second one, or losing the device loses the account.
+- `issue` and `redeem` also make a one-time pass. Ask for a passkey again before a change to the account's passkeys, since a stolen session cookie should not be enough.
 
 ```rust
 fn task_row(page: &mut Html, task: &Task) {
