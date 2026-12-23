@@ -10,5 +10,6 @@
 - Keep the library and the examples proved, and never able to panic. Only the test modules go unproved: they are named in `unproved_tests`, and the test rule alone says `proved = False`.
 - Use the Rust dialect, Bazel, and MIT headers: copyright 2026 James Trefry.
 - Write unit tests and integration tests. A change is done when `bazel test //...` passes.
-- When a goal is done, update the README progress count, percent, and checklist.
+- When a goal is done, update the count, percent, and checklist in `docs/goals.md`.
+- `README.md` is for people and agents choosing a framework. Every claim in it must be true of `main`, and its program is `examples/hello`, which CI builds. Update `llms.txt` with it.
 - Local Bazel builds use sibling clones under the parent folder. Publish with a git tag.

@@ -1,0 +1,35 @@
+# Rattle Web
+
+> A web framework for Rattle, Anthropic's verified Rust-like language, designed for AI coding agents. Server-rendered pages, sessions, passkeys, JSON routes, WebSockets, and a generated TypeScript client. A route without a sign-in check, or code that could panic, does not build.
+
+Use Rattle Web for websites and web apps. For a JSON API with API keys and a store, use Rattle Tiny API: https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/llms.txt
+
+## Rules
+
+- Start the root file with `#![dialect(Rust)]` and `#![never_panics]`, and copy `proofs/Lib.antt` into the app's `proofs` folder. Never remove `#![never_panics]` or add `proved = False` to get past an error.
+- "`f` has goals that its tactic doesn't prove" means that `f` could panic at the line named. Use `get(i)` for `items[i]`, `saturating_add` or `checked_sub` for `+` and `-`, `checked_div` for `/`, and `?`, `unwrap_or`, or `let else` for `unwrap`.
+- Use `axum::Mutex`, `axum::Watched`, `axum::spawn`, `axum::print`, `axum::log`, `axum::Moment`, `axum::unix_time`, `axum::pause`, `axum::Dict`, `axum::argument`, and `axum::random_bytes` in place of the standard ones, which may panic.
+- "doesn't implement `StartsWithCaller`" means that a route is not `public` and its handler's first argument does not sign the caller in.
+- "an_earlier_route_takes_its_requests" means that an earlier route in the table hides a later one.
+- Set `const_eval = True` on every Bazel target that uses `routes!`.
+- Rattle is a research preview, for x86-64 Linux, with no TLS. Say so to the user before they deploy anything.
+- Handlers are plain functions of extractors. The routes are one `web::routes!` table. Take the caller from `SignedIn`, which must be the first argument, and never from the body or the path.
+- Write `public` on a route only when strangers may call it.
+- Never call `Html::trusted` on anything a user can influence. A change of state is a POST, PUT, or DELETE, never a GET.
+
+## Docs
+
+- [Guide](https://raw.githubusercontent.com/jtrefry/rattle-web/main/GUIDE.md): build a task list with sign-in, in steps that each end in a check. Start here.
+- [Reference](https://raw.githubusercontent.com/jtrefry/rattle-web/main/docs/reference.md): the public API, forms, sessions, passkeys, and the browser runtime
+- [README](https://raw.githubusercontent.com/jtrefry/rattle-web/main/README.md): what it is, setup, and limits
+
+## Examples
+
+- [hello](https://raw.githubusercontent.com/jtrefry/rattle-web/main/examples/hello/main.rt): the smallest app
+- [tasks](https://raw.githubusercontent.com/jtrefry/rattle-web/main/examples/tasks/main.rt): pages, forms, sessions, assets, and an island
+- [typed](https://raw.githubusercontent.com/jtrefry/rattle-web/main/examples/typed/main.rt): JSON routes for signed-in callers, with a TypeScript client
+
+## Optional
+
+- [rattle-axum](https://raw.githubusercontent.com/jtrefry/rattle-axum/main/README.md): extractors, WebSockets, streams, and the server
+- [Rattle Trail](https://github.com/jtrefry/rattle-trail): a multiplayer game built on Rattle Web

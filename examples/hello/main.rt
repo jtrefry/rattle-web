@@ -1,0 +1,41 @@
+// Copyright 2026 James Trefry
+// SPDX-License-Identifier: MIT
+
+//! The app in README.md. `scripts/check_readme.py` keeps the two the same.
+
+#![dialect(Rust)]
+#![never_panics]
+
+use std::net::SocketAddr;
+use std::process::ExitCode;
+
+use axum::{Path, ServeConfig};
+use web::{Html, Site};
+
+#[derive(Clone)]
+struct App {}
+
+impl Site for App {}
+
+web::routes! { App {
+    /// Greet somebody by name
+    GET "/hello/{name}" public => hello,
+} }
+
+fn hello(Path(name): Path<String>) -> Html {
+    let mut page = Html::new();
+    page.doctype().element("html", &[("lang", "en")], |html| {
+        html.element("head", &[], |head| {
+            head.element_text("title", &[], "Hello");
+        });
+        html.element("body", &[], |body| {
+            body.element_text("h1", &[], &format!("Hello, {name}!"));
+        });
+    });
+    page
+}
+
+fn main() -> ExitCode {
+    let address = SocketAddr::from(([127, 0, 0, 1], 3000));
+    axum::exit(axum::run(App {}, address, ServeConfig::new()))
+}

@@ -1,246 +1,184 @@
-# Rattle Web
+<p align="center">
+  <img src="docs/brand/banner.jpg" width="100%" alt="Rattle Web: Your AI writes the web app. The compiler checks its work. The picture is of Auroraborn, a green rattlesnake under the northern lights.">
+</p>
 
-A web framework in [Rattle](https://github.com/anthropics/rattle) that aims to be the most secure, the most AI-friendly, and the fastest. Pages render on the server, update in the browser without full reloads, and ship almost no JavaScript.
+<h1 align="center">Rattle Web</h1>
 
-It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/rattle-axum) for routing, extractors, and `serve`, [`rattle-http`](https://github.com/jtrefry/rattle-http) for HTTP/1.1 and streamed bodies, [`rattle-json`](https://github.com/jtrefry/rattle-json) for typed JSON, [`rattle-crypto`](https://github.com/jtrefry/rattle-crypto) for hashing and signing, and [`rattle-gzip`](https://github.com/jtrefry/rattle-gzip) for compression. [`rattle-tiny-api`](https://github.com/jtrefry/rattle-tiny-api) stays a framework for JSON APIs. This repo is for pages.
+<p align="center">
+  <b>Your AI writes the web app. The compiler checks its work.</b><br>
+  A web framework for <a href="https://github.com/anthropics/rattle">Rattle</a>, designed for building with AI coding agents.
+</p>
 
-## Progress
+<p align="center">
+  <a href="https://github.com/jtrefry/rattle-web/actions/workflows/test.yml"><img src="https://github.com/jtrefry/rattle-web/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/never_panics-proved-12a071" alt="Never panics: proved">
+  <img src="https://img.shields.io/badge/status-research_preview-orange" alt="Status: research preview">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+</p>
 
-10/10 goals complete (100%)
+<p align="center">
+  <a href="#try-it">Try it</a> · <a href="GUIDE.md">Build an app in 9 steps</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a>
+</p>
 
-- [x] 1. `Html` type and components
-- [x] 2. Panic-free handlers
-- [x] 3. Streamed pages
-- [x] 4. Forms and cookies
-- [x] 5. Sessions and CSRF
-- [x] 6. Security headers by default
-- [x] 7. Static assets
-- [x] 8. Browser runtime
-- [x] 9. Islands
-- [x] 10. Guide and release
+---
 
-## Rules
+A rattlesnake warns you before it bites. So does this build.
 
-- **Small.** Build a feature only when an app needs it. Put it in the library that owns it: cookies go in `rattle-http`, extractors in `rattle-axum`, page types here. Leave out anything a proxy or the browser already does well.
-- **Fast by design.** Every goal should be as fast and lean as it can be, even before there are benchmarks. Write each response once, with few copies and few allocations. Stream where the page has slow parts. Ship the least JavaScript that works. Prefer work done at build time to work done per request.
-- **Secure by default.** The safe path is the easy path. An unsafe choice needs a named, searchable call.
-- **AI friendly.** One way to do each thing, typed at every boundary, with errors that say how to fix the problem.
+AI can write a web app in minutes. Then someone has to read all of it, looking for the one route that forgot to check who is asking, or the one line that takes the server down.
 
-## Goals
+Rattle Web hands that part of the review to the compiler:
 
-### 1. `Html` type and components
+- **Forget to protect a route, and it does not build.** Each route needs a signed-in user or the word `public`.
+- **Write code that could panic, and it does not build.** One line, `#![never_panics]`, has the compiler *prove* that nothing in your app can panic, from `main` down. It is a proof, not a lint or a test.
+- **Forget to escape some text, and nothing happens.** Text is always escaped. There is nothing to remember.
 
-`Html` is the only way to send markup. Text always goes in escaped, and raw markup needs a named, searchable call. Components are plain functions that return `Html`, such as `fn task_row(task: &Task) -> Html`, so the compiler checks every prop. Render straight into one buffer, with no tree in between. Prove the escaping as a contract if Rattle allows it.
+Your agent reads the error, fixes the line, and builds again. You review what the app does, not whether it has the usual holes.
 
-### 2. Panic-free handlers
-
-In Rattle a panic aborts the whole process, so one bad handler takes the server down for every user. Put `#![never_panics]` at the top of the app, and the compiler proves that none of its code can panic, or refuses to build it. This library, `rattle-axum`, and the libraries below them are proved the same way, so the proof covers the whole server.
-
-### 3. Streamed pages
-
-Send the head and page shell at once, then each slow section as it is ready, from a handler that takes `HtmlStream`. The browser fetches CSS and fonts while the server is still working.
-
-### 4. Forms and cookies
-
-`Form<T>` with `#[derive(FromForm)]` and the `Cookies` extractor in `rattle-axum`, and cookie parsing and `SetCookie` with safe defaults in `rattle-http`. Forms work without JavaScript.
-
-### 5. Sessions and CSRF
-
-Signed session cookies from `rattle-crypto`'s HMAC, with `HttpOnly`, `Secure`, and `SameSite=Lax`, and an expiry inside the signed value. `web::routes!` refuses cross-site requests that change state, from the `Sec-Fetch-Site` and `Origin` headers, so forms need no hidden tokens.
-
-### 6. Security headers by default
-
-A strict CSP with no inline scripts, Trusted Types, `X-Content-Type-Options`, `frame-ancestors`, and `Referrer-Policy` on every page. An app removes one only by naming it.
-
-### 7. Static assets
-
-Content-hashed file names, `Cache-Control: immutable`, `ETag`, and gzip at level 9, done once when the files load, so a request only looks a file up. Brotli waits until a measured need.
-
-### 8. Browser runtime
-
-`rattle.js`, about 4 KB and 1.5 KB gzipped, is the only script a page needs, and pages work without it. It reads attributes, so a handler sends HTML and writes no JavaScript:
-
-| Attribute | Effect |
-|---|---|
-| `data-get="/url"`, `data-post="/url"` | On click, fetch the URL and swap the HTML in. |
-| `data-target="#id"` | Swap into that element, not the one clicked. On a `<form>`, submit it with `fetch`. |
-| `data-swap="outer"` | Replace the target itself, not its content. |
-| `data-boost` | Same-site links inside follow with `fetch` and swap the body, keep history, and prefetch on hover. `data-no-boost` opts a part out. |
-
-Swaps run inside View Transitions where the browser has them. HTML goes in only through a Trusted Types policy named `rattle`, and the CSP allows no other, so no other script can write HTML into the page. Fetches send `X-Rattle: 1` for a fragment and `X-Rattle: page` for a page; `web::is_fragment(&headers)` lets one handler answer both. A failure raises a `rattle:error` event, and a failed page load falls back to a normal one.
-
-`scripts/test_runtime.sh` tests the runtime in jsdom (Node 20 or later).
-
-### 9. Islands
-
-An island is a Web Component in a server-rendered page. `page.island("task-chart", &props, |fallback| ...)` writes `<task-chart data-props="...">` with the props as JSON and a fallback body, which shows before the script runs and without scripts at all. Its script is an asset, written into the page with `assets.script("task-chart.js")`: a `<script type="module">` with the hashed path and an `integrity` hash, so the browser runs only the bytes the server hashed.
-
-The CSP gives every island the same rules. Scripts load only from this origin, so a component library is vendored into the assets folder, not loaded from a CDN. HTML goes in only through the runtime's `rattle` Trusted Types policy, so a component builds its DOM with `createElement`, `textContent`, and `replaceChildren`, not `innerHTML`. Components the runtime swaps in come to life on their own, since the browser upgrades custom elements as they are added.
-
-```js
-// assets/task-chart.js
-customElements.define("task-chart", class extends HTMLElement {
-  connectedCallback() {
-    const { open, done } = JSON.parse(this.dataset.props);
-    const meter = document.createElement("meter");
-    meter.max = open + done;
-    meter.value = done;
-    this.replaceChildren(meter);
-  }
-});
-```
-
-### 10. Guide and release
-
-[GUIDE.md](GUIDE.md) builds [`examples/tasks`](examples/tasks/main.rt), a task list with sign-in, a step at a time, with a check at the end of each step so an AI agent can follow it as well as a person. CI builds the example. Releases are git tags on `main`, since Rattle has no crate registry.
-
-## Public API
-
-- `routes!`: the table of routes. It refuses cross-site posts, sends the security headers with every response, and does not build with a route that neither starts with `SignedIn` nor says `public`. The app's state implements `Site`, whose `headers` changes some of the headers.
-- `Html`, with `text`, `number`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` attributes are left out.
-- `IntoResponse` for `Html`, with `text/html`.
-- `HtmlStream`, the extractor for a page sent section by section.
-- `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
-- `Assets`, with `new`, `load_dir`, `load_live`, `add`, `path`, `get`, `respond`, and `respond_plain`. `load_live` is for a developer's machine: files are read again for each request, and `path` gives plain names.
-- `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`. `start` and `end` give a cookie to add to the reply.
-- `Passkeys`, with `new`, `issue`, `register`, `verify`, `redeem`, and `site`: sign-in with a face, fingerprint, or device PIN, and no password or email.
-- `SignedIn`, the extractor for the caller's account, from the `Accounts` trait on the app's state.
-- `typescript::<App>()`: a TypeScript client made from the routes' own types. It has a type for each JSON type, `api("PUT /me/username", {username})`, and `connect("/ws", hear)`, and it checks every answer and message as it arrives.
-- `redirect(path)`: `303 See Other` to a path on this site only.
-- `Assets::script(name)`: a module script tag with Subresource Integrity. `Html::island(tag, &props, body)`: a Web Component with JSON props and a fallback.
-- `Assets::add_runtime` adds `rattle.js`; `is_fragment(&headers)` tells a fragment request from a page.
-
-### Forms and sessions
+## A whole app
 
 ```rust
-#[derive(FromForm)]
-struct Login {
-    email: String,
-    password: String,
-    remember: bool,
-}
+#![dialect(Rust)]
+#![never_panics]
 
-fn login(State(app): State<App>, Form(login): Form<Login>) -> Result<With<Response>, HttpError> {
-    let Some(user) = app.users.check(&login.email, &login.password) else {
-        return Err(HttpError::unauthorized("wrong email or password"));
-    };
-    Ok(with(redirect("/")).cookie(app.sessions.start(&user.id)))
-}
+use std::net::SocketAddr;
+use std::process::ExitCode;
 
-fn home(State(app): State<App>, cookies: Cookies) -> Html {
-    let user = app.sessions.read(&cookies);
-    // ...
-}
+use axum::{Path, ServeConfig};
+use web::{Html, Site};
+
+#[derive(Clone)]
+struct App {}
+
+impl Site for App {}
 
 web::routes! { App {
-    GET "/" public => home,
-    POST "/login" public => login,
+    /// Greet somebody by name
+    GET "/hello/{name}" public => hello,
 } }
-```
 
-A session holds one short value, such as a user id, signed with a key of at least 32 bytes. The server stores nothing. A changed, foreign, or expired cookie reads as no session. Keep the key out of the source, and change it to end every session at once.
-
-### Passkeys
-
-```rust
-let passkeys = Passkeys::new("https://example.com", &key)?;
-
-// Add one. The browser passes the challenge to navigator.credentials.create.
-let challenge = passkeys.issue(&format!("create:{user}"))?;
-let passkey = passkeys.register(&format!("create:{user}"), &client_data, &authenticator_data)?;
-
-// Sign in. Look the passkey up by the id the browser sends, then check it.
-let challenge = passkeys.issue("sign-in")?;
-passkeys.verify("sign-in", &stored.public_key, &client_data, &authenticator_data, &signature)?;
-Ok(with(redirect("/")).cookie(app.sessions.start(&stored.user)))
-```
-
-The app stores each `Passkey`: an id, a public key, and whether it is backed up. None is a secret. A challenge works once, for one purpose, for five minutes, and is signed, so the server keeps nothing until an answer passes. The used ones are remembered in this process, so run one process for each site, or send a sign-in's two requests to the same one.
-
-- Ask the browser for `alg: -7` (ES256), `userVerification: "required"`, `residentKey: "required"`, and `attestation: "none"`. Send the parts in base64url, with `response.getAuthenticatorData()` for a new passkey.
-- Passkeys belong to the host for good. Choose the domain first.
-- `backed_up` is false for a passkey that lives on one device. Ask for a second one, or losing the device loses the account.
-- `issue` and `redeem` also make a one-time pass. Ask for a passkey again before a change to the account's passkeys, since a stolen session cookie should not be enough.
-
-```rust
-fn task_row(page: &mut Html, task: &Task) {
-    page.element("li", &[("class", "task")], |li| {
-        li.element_text("a", &[("href", task.link.as_str())], &task.title);
-    });
-}
-
-fn tasks(State(app): State<App>) -> Html {
+fn hello(Path(name): Path<String>) -> Html {
     let mut page = Html::new();
     page.doctype().element("html", &[("lang", "en")], |html| {
         html.element("head", &[], |head| {
-            head.void("link", &[("rel", "stylesheet"), ("href", app.css.as_str())]);
+            head.element_text("title", &[], "Hello");
         });
-        html.element("ul", &[], |ul| {
-            for task in app.db.tasks() {
-                task_row(ul, &task);
-            }
+        html.element("body", &[], |body| {
+            body.element_text("h1", &[], &format!("Hello, {name}!"));
         });
     });
     page
 }
 
-fn asset(State(app): State<App>, Path(file): Path<String>, headers: HeaderMap) -> Response {
-    app.assets.respond(&file, &headers)
+fn main() -> ExitCode {
+    let address = SocketAddr::from(([127, 0, 0, 1], 3000));
+    axum::exit(axum::run(App {}, address, ServeConfig::new()))
 }
-
-impl Site for App {}
-
-web::routes! { App {
-    /// The list
-    GET "/" public => tasks,
-    GET "/assets/{file}" public => asset,
-} }
 ```
 
-### Apps that never panic
+This is a complete program, and CI builds it on every change. Ask for `/hello/<script>` and you get harmless text. The page already has a strict Content Security Policy, a request log, size limits, timeouts, and a clean shutdown, and none of its code can panic.
 
-Start the app's root file with `#![never_panics]`, and copy this repo's `proofs/Lib.antt` into its `proofs` folder, which lets the compiler prove ordinary code by itself. If something could panic, the build fails with "`task` has goals that its tactic doesn't prove", and names the line. The usual causes and fixes:
+Take out the word `public`, and the build stops: `hello` has no signed-in user, so its arguments do not implement `StartsWithCaller`.
 
-| Cause | Use instead |
+## Why build with this when AI writes the code
+
+Coding agents are good at features and bad at remembering, every single time, the detail that was not in the prompt. So the details are not left to memory:
+
+| What is easy to forget | What happens here |
 |---|---|
-| `items[i]`, `&text[a..b]` | `items.get(i)`, `text.get(a..b)`, `split_at_checked` |
-| `a + b`, `a - b`, `a * b` | `saturating_add`, `checked_sub`, `checked_mul` |
-| `a / b`, `a % b`, where `b` is not a constant | `checked_div`, `checked_rem` |
-| `unwrap`, `expect` | `?`, `unwrap_or`, `match`, `let else` |
-| `Mutex`, `thread::spawn`, `println!`, `eprintln!`, `Instant`, `HashMap` | `axum::Mutex`, `axum::spawn`, `axum::print`, `axum::log`, `axum::Moment`, `axum::Dict` |
+| Checking who is asking | **Does not build**, unless the route says `public` |
+| An index out of range, an overflow, an `unwrap` | **Does not build** under `#![never_panics]` |
+| A route that an earlier route hides | **Does not build** |
+| Escaping what a user typed | Always escaped. Raw markup takes `Html::trusted`, which is easy to search for |
+| Forged posts from other sites | Refused with `403`, with no tokens to add |
+| Security headers | On every response: strict CSP, Trusted Types, `nosniff`, no framing |
+| Safe cookie flags | Sessions are signed, expire, and set `HttpOnly`, `Secure`, and `SameSite` |
+| Keeping the front end in step with the back end | A TypeScript client is made from your Rattle types, and checks every answer as it arrives |
 
-Loops, `push`, `clone`, `get`, `format!`, iterator adaptors such as `filter` and `count`, and calls to closures all prove without help.
+And it stays easy to work in, for an agent or for you:
 
-Components are plain functions that write into a `&mut Html`, so a page renders into one buffer with no tree in between. Every page gets a strict CSP with Trusted Types, `nosniff`, `frame-ancestors 'none'`, a referrer policy, and COOP. A handler changes one with `with(page).header(name, value)`, and a site with `Site::headers`.
+- **One way to do each thing.** Handlers are plain functions. All the routes are in one table, with their docs beside them.
+- **Errors an agent can act on.** The build names the function and the line. A request with a bad field gets `$.done: expected a bool`.
+- **A guide with checks.** Every step of [GUIDE.md](GUIDE.md) ends in a command that says whether it worked.
 
-`Assets` hashes each file with SHA-256 for its name, and gzips text formats once at level 9 when that saves at least a twentieth. Requests get `immutable` caching, `ETag` and `304`, and gzip when the client accepts it.
+## What is in the box
 
-## Later
+- **Pages** rendered on the server into one buffer, or streamed a section at a time
+- **Updates without reloads** from HTML attributes, with a script of about 1.5 KB gzipped. Pages work without it, too
+- **Passkeys**: sign in with a face, fingerprint, or PIN. No passwords to store
+- **Forms, cookies, and signed sessions** that keep nothing on the server
+- **JSON routes and WebSockets**, typed on both sides through the generated TypeScript client
+- **Islands**: web components for the parts that need real JavaScript, with integrity hashes
+- **Assets** with hashed names, gzip, `ETag`, and long caching, prepared once at the start
 
-These wait until the framework works and there is something to measure:
+## Seen in the wild: a multiplayer 3D game
 
-- Benchmarks against Next.js, Astro, SvelteKit, Leptos, Axum, Actix Web, and Go, then a speed check in CI
-- An event-driven `serve` on `epoll` in `rattle-axum`, if the benchmarks show that thread-per-connection is the bottleneck
-- A render cache, typed browser contracts, and anything else a measured need calls for
+[Rattle Trail](https://github.com/jtrefry/rattle-trail) is built on Rattle Web and its sister, [Rattle Tiny API](https://github.com/jtrefry/rattle-tiny-api), with AI writing the code. It has passkey accounts, a live world over WebSockets, and about 30 routes.
 
-## Build and test
+- Both of its servers are proved never to panic, from `main` down.
+- The game server is one 2.9 MB program.
+- With 60 bots playing on the build machine, half of all moves showed up on their player's own screen within 0.4 ms, before any network time.
 
-Develop on x86-64 Linux, with the Rattle compiler and the libraries above cloned beside this repo.
+When the proof was switched on for the whole game, 13 functions needed a change. The rest was ordinary code that already passed.
 
+## Try it
+
+Rattle builds on x86-64 Linux. You need `git`, `curl`, and [Bazelisk](https://github.com/bazelbuild/bazelisk) installed as `bazel`. The compiler and the libraries sit side by side in one folder:
+
+```sh
+mkdir rattle-dev && cd rattle-dev
+git clone https://github.com/anthropics/rattle
+git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
+for name in http json crypto axum gzip web; do git clone https://github.com/jtrefry/rattle-$name; done
+
+# A prebuilt compiler, so you need not bootstrap it
+mkdir -p rattle/rattle/build
+curl -fsSL -o rattle/rattle/build/rattle https://github.com/jtrefry/rattle-tiny-api/releases/download/rattle-3237c14/rattle
+echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle/rattle/build/rattle" | sha256sum -c
+chmod +x rattle/rattle/build/rattle
 ```
-bazel test //...
-scripts/test_runtime.sh
-TASKS_SESSION_KEY=$(openssl rand -hex 32) bazel run //:tasks
+
+Then run the program above, and open <http://127.0.0.1:3000/hello/you>:
+
+```sh
+cd rattle-web && bazel run //:hello
 ```
 
-The first proves the library and the examples, and runs the tests, the second tests `rattle.js` in jsdom (Node 20 or later), and the third serves the example on http://127.0.0.1:3000.
+The first build also checks the proofs of the standard library and every library here, which takes 10 minutes or more. Later builds reuse them.
 
-## Limits
+## Give it to your AI
 
-- **No TLS in Rattle.** A proxy or load balancer terminates HTTPS.
-- **x86-64 Linux only.** Browsers run JavaScript, not Rattle.
-- **What is proved.** Memory safety, and that nothing panics. Running out of memory still ends the process, so run it under something that restarts it. Other guarantees here are tested, not proved.
+Paste this into Claude Code, Cursor, or any coding agent, on a machine set up as above:
 
-## License
+```text
+Build me [your idea] with Rattle Web, in a new folder beside rattle-web.
+First read ../rattle-web/llms.txt, then follow ../rattle-web/GUIDE.md.
+Keep #![never_panics] at the top. When the build refuses something, fix the
+code, and never remove the check. Mark a route `public` only if a stranger
+should be able to call it, and list those routes for me at the end.
+```
 
-MIT License.
+## Read this before you ship
+
+- **Rattle is a research preview.** Anthropic says it is not security audited and should not be used in production. The same goes for this framework. Use it to learn, to prototype, and to see where this is going.
+- **What is proved:** memory safety, and that your code cannot panic. Escaping, sessions, and the rest are tested, not proved. Rattle's [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) says what its proofs rest on.
+- **What nobody can check for you:** whether a signed-in user *should* see that record. The compiler makes sure you asked who they are. The rule is yours.
+- **Running out of memory** still ends the process, so run it under something that restarts it.
+- **No TLS.** Put a proxy such as Caddy in front. The server needs x86-64 Linux.
+
+## The family
+
+| Repo | What it is |
+|---|---|
+| [rattle-web](https://github.com/jtrefry/rattle-web) | Websites and web apps: pages, sign-in, sessions, assets |
+| [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api) | JSON APIs: keys, a store, OpenAPI |
+| [rattle-axum](https://github.com/jtrefry/rattle-axum) | The routes, extractors, WebSockets, and server under both |
+| [rattle-http](https://github.com/jtrefry/rattle-http), [rattle-json](https://github.com/jtrefry/rattle-json), [rattle-crypto](https://github.com/jtrefry/rattle-crypto), [rattle-postgres](https://github.com/jtrefry/rattle-postgres), [rattle-gzip](https://github.com/jtrefry/rattle-gzip) | The parts, each usable alone |
+| [rattle-trail](https://github.com/jtrefry/rattle-trail) | A multiplayer 3D game built on all of it |
+
+[Goals and progress](docs/goals.md): 10 of 10 done. To work on Rattle Web itself, start with [AGENTS.md](AGENTS.md), and test with `bazel test //...`, `scripts/test_runtime.sh`, and `scripts/test_client.sh`.
+
+The snake at the top is Auroraborn, one of the rare ones to be found in [Rattle Trail](https://github.com/jtrefry/rattle-trail).
+
+If the idea of a compiler that reviews your AI's work appeals to you, a star helps other people and their agents find it.
+
+MIT License. An independent project, not affiliated with Anthropic.
