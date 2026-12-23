@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Your AI writes the web app. The compiler checks its work.</b><br>
-  A web framework for <a href="https://github.com/anthropics/rattle">Rattle</a>, designed for building with AI coding agents.
+  An open source web framework for <a href="https://github.com/anthropics/rattle">Rattle</a>, designed for building with AI coding agents.
 </p>
 
 <p align="center">
