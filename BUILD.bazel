@@ -22,6 +22,17 @@ rattle_test(
     crate = ":web",
 )
 
+# JSON routes with a TypeScript client, as in GUIDE.md step 8.
+rattle_binary(
+    name = "typed",
+    root = "examples/typed/main.rt",
+    srcs = ["examples/typed/main.rt"],
+    deps = DEPS + [
+        ":web",
+        "@rattle_json//:json",
+    ],
+)
+
 # The example app that GUIDE.md builds.
 rattle_binary(
     name = "tasks",
