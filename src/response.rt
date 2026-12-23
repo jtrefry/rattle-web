@@ -4,21 +4,22 @@
 //! Pages as responses.
 
 use axum::http::{Response, StatusCode};
-use axum::IntoResponse;
+use axum::json::Types;
+use axum::{IntoResponse, Operation};
 
-use crate::headers::secure;
 use crate::html::Html;
 
-/// `200 OK` with `Content-Type: text/html; charset=utf-8` and the security
-/// headers of [`crate::PAGE_HEADERS`]. The markup moves into the response
-/// without a copy.
+/// `200 OK` with `Content-Type: text/html; charset=utf-8`. The markup moves
+/// into the response without a copy. [`routes!`](crate::routes) adds the
+/// security headers.
 impl IntoResponse for Html {
     fn into_response(self) -> Response {
         let mut response = Response::new(StatusCode::OK, self.into_string());
         response.set_header("Content-Type", "text/html; charset=utf-8");
-        secure(&mut response);
         response
     }
+
+    fn describe(_operation: &mut Operation, _types: &mut Types) {}
 }
 
 /// `303 See Other` to `location`, for sending a browser on after a form
@@ -38,22 +39,6 @@ pub fn redirect(location: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{Path, Router, State};
-    use axum::http::{HeaderMap, Method, Request, Uri, Version};
-
-    /// A handler the compiler proves never panics.
-    #[never_panics]
-    fn task(State(titles): State<Vec<String>>, Path(id): Path<String>) -> Html {
-        let mut page = Html::new();
-        page.element("main", &[("data-id", id.as_str())], |main| {
-            for title in &titles {
-                main.element_text("h2", &[], title);
-            }
-            main.number(i64::try_from(titles.len()).unwrap_or(i64::MAX));
-        });
-        page
-    }
-
     #[test]
     fn redirects_stay_on_this_site() {
         let response = redirect("/tasks?done=1");
@@ -65,15 +50,6 @@ mod tests {
     }
 
     #[test]
-    fn never_panicking_handlers_serve_pages() {
-        let router = Router::from_state(vec!["Ship".to_string()]).get("/tasks/{id}", task);
-        let request = Request::new(Method::Get, Uri::parse("/tasks/7").unwrap(), Version::Http11, HeaderMap::new(), Vec::new());
-        let response = router.call(&request);
-        assert_eq!(response.body(), b"<main data-id=\"7\"><h2>Ship</h2>1</main>");
-        assert_eq!(response.headers().get("x-content-type-options"), Some("nosniff"));
-    }
-
-    #[test]
     fn html_becomes_a_page() {
         let mut page = Html::new();
         page.element_text("h1", &[], "Hi");
@@ -81,6 +57,5 @@ mod tests {
         assert_eq!(response.status(), StatusCode::CREATED);
         assert_eq!(response.headers().get("content-type"), Some("text/html; charset=utf-8"));
         assert_eq!(response.body(), b"<h1>Hi</h1>");
-        assert!(response.headers().get("content-security-policy").is_some());
     }
 }

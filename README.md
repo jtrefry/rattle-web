@@ -34,11 +34,11 @@ It builds on the Rattle libraries: [`rattle-axum`](https://github.com/jtrefry/ra
 
 ### 2. Panic-free handlers
 
-In Rattle a panic aborts the whole process, so one bad handler takes the server down for every user. Mark each handler and component `#[never_panics]`, and the compiler proves it cannot panic or refuses to build it. Every `Html` method is marked and proved, so a page built from them qualifies. Rattle does not let a trait require the mark, so the router cannot insist on it: the mark goes on each handler, where a reviewer or a search for `never_panics` can see it. Rattle cannot start processes, so a crash is left to the platform to restart, as Cloud Run and systemd do.
+In Rattle a panic aborts the whole process, so one bad handler takes the server down for every user. Put `#![never_panics]` at the top of the app, and the compiler proves that none of its code can panic, or refuses to build it. This library, `rattle-axum`, and the libraries below them are proved the same way, so the proof covers the whole server.
 
 ### 3. Streamed pages
 
-Send the head and page shell at once, then each slow section as it is ready, using `Response::streaming` from `rattle-http`. The browser fetches CSS and fonts while the server is still working.
+Send the head and page shell at once, then each slow section as it is ready, from a handler that takes `HtmlStream`. The browser fetches CSS and fonts while the server is still working.
 
 ### 4. Forms and cookies
 
@@ -46,7 +46,7 @@ Send the head and page shell at once, then each slow section as it is ready, usi
 
 ### 5. Sessions and CSRF
 
-Signed session cookies from `rattle-crypto`'s HMAC, with `HttpOnly`, `Secure`, and `SameSite=Lax`, and an expiry inside the signed value. `web::router` turns on `require_same_origin`, which refuses cross-site requests that change state from the `Sec-Fetch-Site` and `Origin` headers, so forms need no hidden tokens.
+Signed session cookies from `rattle-crypto`'s HMAC, with `HttpOnly`, `Secure`, and `SameSite=Lax`, and an expiry inside the signed value. `web::routes!` refuses cross-site requests that change state, from the `Sec-Fetch-Site` and `Origin` headers, so forms need no hidden tokens.
 
 ### 6. Security headers by default
 
@@ -96,16 +96,16 @@ customElements.define("task-chart", class extends HTMLElement {
 
 ## Public API
 
-- `Html`, every method proved `#[never_panics]`, with `text`, `number`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` attributes are left out.
-- `IntoResponse` for `Html`, with `text/html` and the security headers.
-- `stream(sections)` for a page sent section by section.
-- `secure(response)`, `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
-- `Assets`, with `new`, `load_dir`, `load_live`, `add`, `path`, `get`, `respond`, `respond_plain`, and `route`. `load_live` is for a developer's machine: files are read again for each request, and `path` gives plain names.
-- `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`.
+- `routes!`: the table of routes. It refuses cross-site posts, sends the security headers with every response, and does not build with a route that neither starts with `SignedIn` nor says `public`. The app's state implements `Site`, whose `headers` changes some of the headers.
+- `Html`, with `text`, `number`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` attributes are left out.
+- `IntoResponse` for `Html`, with `text/html`.
+- `HtmlStream`, the extractor for a page sent section by section.
+- `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
+- `Assets`, with `new`, `load_dir`, `load_live`, `add`, `path`, `get`, `respond`, and `respond_plain`. `load_live` is for a developer's machine: files are read again for each request, and `path` gives plain names.
+- `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`. `start` and `end` give a cookie to add to the reply.
 - `Passkeys`, with `new`, `issue`, `register`, `verify`, `redeem`, and `site`: sign-in with a face, fingerprint, or device PIN, and no password or email.
-- `router(state)`: a `Router` that refuses cross-site posts, sends the security headers with every response, and does not start with a route that neither takes `SignedIn` nor says `.public()`. `router_with(state, headers)` changes some of the headers.
 - `SignedIn`, the extractor for the caller's account, from the `Accounts` trait on the app's state.
-- `typescript(&router)`: a TypeScript client made from the routes' own types. It has a type for each JSON type, `api("PUT /me/username", {username})`, and `connect("/ws", hear)`, and it checks every answer and message as it arrives.
+- `typescript::<App>()`: a TypeScript client made from the routes' own types. It has a type for each JSON type, `api("PUT /me/username", {username})`, and `connect("/ws", hear)`, and it checks every answer and message as it arrives.
 - `redirect(path)`: `303 See Other` to a path on this site only.
 - `Assets::script(name)`: a module script tag with Subresource Integrity. `Html::island(tag, &props, body)`: a Web Component with JSON props and a fallback.
 - `Assets::add_runtime` adds `rattle.js`; `is_fragment(&headers)` tells a fragment request from a page.
@@ -120,13 +120,11 @@ struct Login {
     remember: bool,
 }
 
-fn login(State(app): State<App>, Form(login): Form<Login>) -> Response {
+fn login(State(app): State<App>, Form(login): Form<Login>) -> Result<With<Response>, HttpError> {
     let Some(user) = app.users.check(&login.email, &login.password) else {
-        return (StatusCode::UNAUTHORIZED, "wrong email or password").into_response();
+        return Err(HttpError::unauthorized("wrong email or password"));
     };
-    let mut response = redirect("/");
-    app.sessions.start(&mut response, &user.id);
-    response
+    Ok(with(redirect("/")).cookie(app.sessions.start(&user.id)))
 }
 
 fn home(State(app): State<App>, cookies: Cookies) -> Html {
@@ -134,7 +132,10 @@ fn home(State(app): State<App>, cookies: Cookies) -> Html {
     // ...
 }
 
-let router = web::router(app).post("/login", login).public().get("/", home).public();
+web::routes! { App {
+    GET "/" public => home,
+    POST "/login" public => login,
+} }
 ```
 
 A session holds one short value, such as a user id, signed with a key of at least 32 bytes. The server stores nothing. A changed, foreign, or expired cookie reads as no session. Keep the key out of the source, and change it to end every session at once.
@@ -151,7 +152,7 @@ let passkey = passkeys.register(&format!("create:{user}"), &client_data, &authen
 // Sign in. Look the passkey up by the id the browser sends, then check it.
 let challenge = passkeys.issue("sign-in")?;
 passkeys.verify("sign-in", &stored.public_key, &client_data, &authenticator_data, &signature)?;
-app.sessions.start(&mut response, &stored.user);
+Ok(with(redirect("/")).cookie(app.sessions.start(&stored.user)))
 ```
 
 The app stores each `Passkey`: an id, a public key, and whether it is backed up. None is a secret. A challenge works once, for one purpose, for five minutes, and is signed, so the server keeps nothing until an answer passes. The used ones are remembered in this process, so run one process for each site, or send a sign-in's two requests to the same one.
@@ -183,41 +184,34 @@ fn tasks(State(app): State<App>) -> Html {
     page
 }
 
-let assets = Assets::load_dir("/assets", Path::new("public"))?;
-let app = App { css: assets.path("app.css").unwrap_or_default(), db };
-let router = assets.route(Router::from_state(app).get("/", tasks));
-```
-
-### Handlers that never panic
-
-```rust
-#[never_panics]
-fn task(State(app): State<App>, Path(id): Path<String>) -> Html {
-    let mut page = Html::new();
-    page.element("main", &[("data-id", id.as_str())], |main| {
-        for title in &app.titles {
-            main.element_text("h2", &[], title);
-        }
-        main.number(i64::try_from(app.titles.len()).unwrap_or(i64::MAX));
-    });
-    page
+fn asset(State(app): State<App>, Path(file): Path<String>, headers: HeaderMap) -> Response {
+    app.assets.respond(&file, &headers)
 }
+
+impl Site for App {}
+
+web::routes! { App {
+    /// The list
+    GET "/" public => tasks,
+    GET "/assets/{file}" public => asset,
+} }
 ```
 
-If a marked function could panic, the build fails with "`task` has goals that proofs/ doesn't answer". The usual causes and fixes:
+### Apps that never panic
+
+Start the app's root file with `#![never_panics]`, and copy this repo's `proofs/Lib.antt` into its `proofs` folder, which lets the compiler prove ordinary code by itself. If something could panic, the build fails with "`task` has goals that its tactic doesn't prove", and names the line. The usual causes and fixes:
 
 | Cause | Use instead |
 |---|---|
-| `items[i]`, `&text[a..b]` | `items.get(i)`, `text.get(a..b)` |
+| `items[i]`, `&text[a..b]` | `items.get(i)`, `text.get(a..b)`, `split_at_checked` |
 | `a + b`, `a - b`, `a * b` | `saturating_add`, `checked_sub`, `checked_mul` |
-| `a / b`, `a % b` | `checked_div`, `checked_rem` |
-| `format!`, `to_string` | `Html::number`, `Html::text`, `String::from` |
-| `x -= 1` inside `while x > 0` | `x = x.saturating_sub(1)` |
-| `unwrap`, `expect` | `unwrap_or`, `match`, `if let` |
+| `a / b`, `a % b`, where `b` is not a constant | `checked_div`, `checked_rem` |
+| `unwrap`, `expect` | `?`, `unwrap_or`, `match`, `let else` |
+| `Mutex`, `thread::spawn`, `println!`, `eprintln!`, `Instant`, `HashMap` | `axum::Mutex`, `axum::spawn`, `axum::print`, `axum::log`, `axum::Moment`, `axum::Dict` |
 
-Loops, `push`, `clone`, `get`, iterator adaptors such as `filter` and `count`, and calls to closures all prove without help.
+Loops, `push`, `clone`, `get`, `format!`, iterator adaptors such as `filter` and `count`, and calls to closures all prove without help.
 
-Components are plain functions that write into a `&mut Html`, so a page renders into one buffer with no tree in between. Every page gets a strict CSP with Trusted Types, `nosniff`, `frame-ancestors 'none'`, a referrer policy, and COOP. Set a header again by name after the page is built to change it.
+Components are plain functions that write into a `&mut Html`, so a page renders into one buffer with no tree in between. Every page gets a strict CSP with Trusted Types, `nosniff`, `frame-ancestors 'none'`, a referrer policy, and COOP. A handler changes one with `with(page).header(name, value)`, and a site with `Site::headers`.
 
 `Assets` hashes each file with SHA-256 for its name, and gzips text formats once at level 9 when that saves at least a twentieth. Requests get `immutable` caching, `ETag` and `304`, and gzip when the client accepts it.
 
@@ -239,13 +233,13 @@ scripts/test_runtime.sh
 TASKS_SESSION_KEY=$(openssl rand -hex 32) bazel run //:tasks
 ```
 
-The first runs the proved Rust tests and builds the example, the second tests `rattle.js` in jsdom (Node 20 or later), and the third serves the example on http://127.0.0.1:3000.
+The first proves the library and the examples, and runs the tests, the second tests `rattle.js` in jsdom (Node 20 or later), and the third serves the example on http://127.0.0.1:3000.
 
 ## Limits
 
 - **No TLS in Rattle.** A proxy or load balancer terminates HTTPS.
 - **x86-64 Linux only.** Browsers run JavaScript, not Rattle.
-- **Proofs cover memory safety by default.** A guarantee called proved needs a contract to back it.
+- **What is proved.** Memory safety, and that nothing panics. Running out of memory still ends the process, so run it under something that restarts it. Other guarantees here are tested, not proved.
 
 ## License
 

@@ -3,11 +3,11 @@
 
 //! Handlers for signed-in callers.
 
-use axum::http::{Request, Response};
+use axum::http::Response;
 use axum::json::Types;
-use axum::{Cookies, FromRequest, HttpError, Operation, Params};
+use axum::{Call, Caller, Cookies, FromRequest, HttpError, Operation};
 
-/// An app that knows who is calling. Implement it once on the router's state.
+/// An app that knows who is calling. Implement it once on the app's state.
 pub trait Accounts {
     /// What handlers learn about the caller, such as an account id.
     type Account;
@@ -16,32 +16,33 @@ pub trait Accounts {
     fn signed_in(&self, cookies: &Cookies) -> Result<Self::Account, HttpError>;
 }
 
-/// Extractor for the caller's account. A handler that takes it never runs for
-/// somebody who is not signed in, and its route needs no `.public()`:
+/// Extractor for the caller's account. A handler that takes it first never
+/// runs for somebody who is not signed in, and nothing else about the request
+/// is read:
 ///
-/// ```ignore
-/// fn me(State(app): State<App>, SignedIn(id): SignedIn<String>) -> Json<Account>
+/// ```rust
+/// fn me(SignedIn(id): SignedIn<String>, State(app): State<App>) -> Json<Account>
 /// ```
 pub struct SignedIn<A>(pub A);
 
+impl<A> Caller for SignedIn<A> {}
+
 impl<S: Accounts> FromRequest<S> for SignedIn<S::Account> {
-    fn from_request(request: &Request, params: &Params, state: &S) -> Result<SignedIn<S::Account>, Response> {
-        let cookies = <Cookies as FromRequest<S>>::from_request(request, params, state)?;
-        Ok(SignedIn(state.signed_in(&cookies)?))
+    fn from_request(call: &mut Call, state: &S) -> Result<SignedIn<S::Account>, Response> {
+        Ok(SignedIn(state.signed_in(&Cookies::of(call.headers()))?))
     }
 
-    fn describe(operation: &mut Operation, _types: &mut Types) {
-        operation.guarded = true;
-    }
+    fn describe(_operation: &mut Operation, _types: &mut Types) {}
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::{HeaderMap, Method, Uri, Version};
+    use axum::http::{HeaderMap, Method, Request, Uri, Version};
 
-    #[derive(Clone)]
     struct App;
+
+    impl crate::Site for App {}
 
     impl Accounts for App {
         type Account = String;
@@ -55,16 +56,16 @@ mod tests {
         id
     }
 
+    crate::routes! { App { GET "/me" => me } }
+
     #[test]
     fn only_signed_in_callers_reach_the_handler() {
-        let router = crate::router(App).get("/me", me);
-        assert_eq!(router.check(), Ok(()));
         let ask = |cookie: Option<&str>| {
             let mut headers = HeaderMap::new();
             if let Some(cookie) = cookie {
                 headers.append("Cookie", cookie).unwrap();
             }
-            router.call(&Request::new(Method::Get, Uri::parse("/me").unwrap(), Version::Http11, headers, Vec::new()))
+            axum::call(&App, &Request::new(Method::Get, Uri::parse("/me").unwrap(), Version::Http11, headers, Vec::new()))
         };
         assert_eq!(ask(None).status().as_u16(), 401);
         assert_eq!(ask(Some("who=ada")).body(), b"ada");
