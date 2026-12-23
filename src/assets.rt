@@ -79,28 +79,13 @@ impl Assets {
     }
 
     /// [`Assets::load_dir`] for a developer's machine: a file asked for by its
-    /// plain name, and a [`Page`], are read again each time, so a rebuilt file
-    /// shows after a refresh.
+    /// plain name is read again each time, and [`Assets::path`] gives plain
+    /// names, so a rebuilt file shows after a refresh. Serve them with
+    /// [`Assets::respond_plain`].
     pub fn load_live(prefix: &str, dir: &FilePath) -> io::Result<Assets> {
         let mut assets = Assets::load_dir(prefix, dir)?;
         assets.live = Some(dir.to_path_buf());
         Ok(assets)
-    }
-
-    /// The HTML file `name` as a page. Each `"/file"` in it that names one of
-    /// these files becomes the hashed path, which browsers may keep. A live
-    /// page keeps the plain names.
-    pub fn page(&self, name: &str) -> io::Result<Page> {
-        let missing = || io::Error::new(io::ErrorKind::NotFound, format!("{name} is missing"));
-        let asset = self.files.iter().find(|asset| asset.name == name).ok_or_else(missing)?;
-        let mut html = String::from_utf8(asset.body.clone()).map_err(|_| missing())?;
-        let live = self.live.as_ref().map(|dir| dir.join(name));
-        if live.is_none() {
-            for other in &self.files {
-                html = html.replace(&format!("\"/{}\"", other.name), &format!("\"{}/{}\"", self.prefix, other.file));
-            }
-        }
-        Ok(Page { html, live })
     }
 
     /// Answer a request for a file by its plain `name`, for a URL that must
@@ -145,13 +130,24 @@ impl Assets {
         self.files.insert(at, asset);
     }
 
+    /// The SHA-256 of `name`, for an `integrity` attribute. `None` while the
+    /// file may still change, as from [`Assets::load_live`].
+    pub(crate) fn integrity(&self, name: &str) -> Option<&str> {
+        if self.live.is_some() {
+            return None;
+        }
+        self.files.iter().find(|asset| asset.name == name).map(|asset| asset.integrity.as_str())
+    }
+
     /// The URL path of `name`, such as `/assets/app.3f2a1b9c0d.css`, for use
-    /// in a page.
+    /// in a page. Browsers keep it for good. From [`Assets::load_live`] it is
+    /// the plain name, such as `/app.css`.
     pub fn path(&self, name: &str) -> Option<String> {
-        self.files
-            .iter()
-            .find(|asset| asset.name == name)
-            .map(|asset| format!("{}/{}", self.prefix, asset.file))
+        let asset = self.files.iter().find(|asset| asset.name == name)?;
+        Some(match self.live {
+            Some(_) => format!("/{}", asset.name),
+            None => format!("{}/{}", self.prefix, asset.file),
+        })
     }
 
     /// The asset with hashed file name `file`.
@@ -198,23 +194,6 @@ impl Assets {
             assets.respond(&file, &headers)
         })
         .public()
-    }
-}
-
-/// An HTML file ready to send, from [`Assets::page`].
-#[derive(Clone, Debug)]
-pub struct Page {
-    html: String,
-    live: Option<PathBuf>,
-}
-
-impl IntoResponse for &Page {
-    /// Always checked for a newer one, since it names the hashed files.
-    fn into_response(self) -> Response {
-        let fresh = self.live.as_ref().and_then(|path| fs::read_to_string(path).ok());
-        let mut response = Html::trusted(fresh.as_deref().unwrap_or(&self.html)).into_response();
-        response.set_header("Cache-Control", "no-cache");
-        response
     }
 }
 
@@ -309,15 +288,13 @@ mod tests {
     }
 
     #[test]
-    fn a_page_names_the_hashed_files() {
-        let mut assets = Assets::new("/assets");
-        assets.add("game.js", b"play()".to_vec());
-        assets.add("index.html", b"<script src=\"/game.js\"></script><a href=\"/game.jsx\">".to_vec());
-        let response = (&assets.page("index.html").unwrap()).into_response();
-        let html = String::from_utf8(response.body().to_vec()).unwrap();
-        assert_eq!(html, format!("<script src=\"{}\"></script><a href=\"/game.jsx\">", assets.path("game.js").unwrap()));
-        assert_eq!(response.headers().get("cache-control"), Some("no-cache"));
-        assert!(assets.page("other.html").is_err());
+    fn a_live_path_is_the_plain_name() {
+        let mut assets = assets();
+        assets.live = Some(PathBuf::from("public"));
+        assert_eq!(assets.path("app.css").as_deref(), Some("/app.css"));
+        assert_eq!(assets.path("missing.css"), None);
+        // The file may change, so no hash may hold it back.
+        assert_eq!(assets.script("app.css").unwrap().as_str(), "<script type=\"module\" src=\"/app.css\"></script>");
     }
 
     #[test]
