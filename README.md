@@ -22,8 +22,6 @@
 
 ---
 
-A rattlesnake warns you before it bites. So does this build.
-
 AI can write a web app in minutes. Then someone has to read all of it, looking for the one route that forgot to check who is asking, or the one line that takes the server down.
 
 Rattle Web hands that part of the review to the compiler:
