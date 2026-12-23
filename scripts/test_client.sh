@@ -15,7 +15,14 @@ export interface Routes {
   "PUT /me/username": { body: NewName; answer: Account };
   "GET /snakes/{id}": { body: undefined; answer: Account };
 }
+export interface Say { type: "say"; text: string }
+export type ToBrowser = Heard | { type: "bye" };
+export interface Heard { type: "heard"; at: [number, number]; votes: Record<string, number> }
+export interface Sockets { "/live": { takes: Say; sends: ToBrowser } }
+const sends: Record<keyof Sockets, Shape> = {"/live": {anyOf: [{$ref: "Heard"}, {type: "object", properties: {type: {type: "string", enum: ["bye"]}}, required: ["type"]}]}};
 const types: Record<string, Shape> = {
+  Heard: {type: "object", properties: {type: {type: "string", enum: ["heard"]}, at: {type: "array", prefixItems: [{type: "number"}, {type: "number"}]},
+    votes: {type: "object", additionalProperties: {type: "integer"}}}, required: ["type", "at", "votes"]},
   Account: {type: "object", properties: {username: {type: "string"}, note: {anyOf: [{type: "string"}, {type: "null"}]},
     ids: {type: "array", items: {type: "integer"}}, level: {type: "string", enum: ["Easy", "Hard"]}}, required: ["username", "ids", "level"]},
 };
@@ -26,7 +33,8 @@ TS
 cat "$root/src/client.ts" >>"$work/api.ts"
 cat >"$work/test.ts" <<'TS'
 import assert from "node:assert/strict";
-import {api, ApiError} from "./api.ts";
+import {api, ApiError, connect} from "./api.ts";
+import type {ToBrowser} from "./api.ts";
 const good = {username: "ada", ids: [1], level: "Hard"};
 let seen: {path: string; init: RequestInit} | undefined;
 let reply: () => Response = () => Response.json(good);
@@ -57,6 +65,30 @@ void (() => api("PUT /me/username", {user: "ada"}));
 void (() => api("GET /nothing"));
 // @ts-expect-error Nor does a missing body.
 void (() => api("PUT /me/username"));
+class FakeSocket extends EventTarget {
+  static OPEN = 1;
+  static last: FakeSocket;
+  readyState = 0;
+  sent: string[] = [];
+  url: string;
+  constructor(url: string) { super(); this.url = url; FakeSocket.last = this; }
+  send(text: string) { this.sent.push(text); }
+}
+Object.assign(globalThis, {WebSocket: FakeSocket, location: {protocol: "https:", host: "a.test"}});
+const heard: ToBrowser[] = [];
+const live = connect("/live", (message) => heard.push(message));
+assert.equal(FakeSocket.last.url, "wss://a.test/live");
+live.send({type: "say", text: "early"});
+FakeSocket.last.readyState = 1;
+live.send({type: "say", text: "hi"});
+assert.deepEqual(FakeSocket.last.sent, ['{"type":"say","text":"hi"}']);
+const tell = (data: unknown) => FakeSocket.last.dispatchEvent(Object.assign(new Event("message"), {data}));
+tell('{"type":"heard","at":[1,2.5],"votes":{"a":1}}');
+tell('{"type":"bye"}');
+for (const wrong of ['{"type":"heard","at":[1],"votes":{}}', '{"type":"heard","at":[1,2],"votes":{"a":"1"}}', '{"type":"new"}', "not json", "null"]) tell(wrong);
+assert.deepEqual(heard.map((message) => message.type), ["heard", "bye"]);
+// @ts-expect-error A message of the wrong shape does not compile.
+void (() => live.send({type: "say", txt: "hi"}));
 console.log("client: all checks passed");
 TS
 cd "$work"

@@ -5,7 +5,9 @@ interface Shape {
   enum?: string[];
   anyOf?: Shape[];
   items?: Shape;
+  prefixItems?: Shape[];
   properties?: Record<string, Shape>;
+  additionalProperties?: Shape;
   required?: string[];
 }
 
@@ -24,6 +26,12 @@ export class ApiError extends Error {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** The `type` that every message of this shape has. */
+function tag(shape: Shape): string | undefined {
+  const named = shape.$ref === undefined ? shape : types[shape.$ref];
+  return named?.properties?.["type"]?.enum?.[0];
+}
+
 /** What is wrong with `value`, or nothing. Fields it does not know are fine: the server may be newer. */
 function problem(shape: Shape, value: unknown, at: string): string | undefined {
   if (shape.$ref !== undefined) {
@@ -31,6 +39,10 @@ function problem(shape: Shape, value: unknown, at: string): string | undefined {
     return named ? problem(named, value, at) : `${at}: unknown type ${shape.$ref}`;
   }
   if (shape.anyOf) {
+    // Of messages told apart by `type`, only one is worth checking.
+    const type = isObject(value) ? value["type"] : undefined;
+    const meant = typeof type === "string" ? shape.anyOf.find((one) => tag(one) === type) : undefined;
+    if (meant) return problem(meant, value, at);
     return shape.anyOf.some((one) => problem(one, value, at) === undefined) ? undefined : `${at}: fits no choice`;
   }
   if (shape.enum) {
@@ -45,8 +57,9 @@ function problem(shape: Shape, value: unknown, at: string): string | undefined {
       return Number.isInteger(value) ? undefined : `${at}: expected an integer`;
     case "array": {
       if (!Array.isArray(value)) return `${at}: expected an array`;
+      if (shape.prefixItems && shape.prefixItems.length !== value.length) return `${at}: wrong length`;
       for (const [index, item] of value.entries()) {
-        const found = problem(shape.items ?? {}, item, `${at}[${index}]`);
+        const found = problem(shape.prefixItems?.[index] ?? shape.items ?? {}, item, `${at}[${index}]`);
         if (found !== undefined) return found;
       }
       return undefined;
@@ -60,6 +73,12 @@ function problem(shape: Shape, value: unknown, at: string): string | undefined {
         }
         const found = problem(inner, value[name], `${at}.${name}`);
         if (found !== undefined) return found;
+      }
+      if (shape.additionalProperties) {
+        for (const [name, item] of Object.entries(value)) {
+          const found = problem(shape.additionalProperties, item, `${at}.${name}`);
+          if (found !== undefined) return found;
+        }
       }
       return undefined;
     }
@@ -112,4 +131,37 @@ export async function api<R extends keyof Routes>(route: R, ...[body, options = 
     throw new ApiError(response.status, "The server's answer could not be read. Reload the page.");
   }
   return answer as Routes[R]["answer"];
+}
+
+/** An open WebSocket, from `connect`. */
+export interface Connection<P extends keyof Sockets> {
+  readonly socket: WebSocket;
+  /** Send a message. Before the socket opens and after it closes, does nothing. */
+  send(message: Sockets[P]["takes"]): void;
+}
+
+/**
+ * Open the WebSocket at `path`, on the page's own host. `hear` gets each
+ * message, checked. One of the wrong shape is reported in the console and
+ * goes no further.
+ */
+export function connect<P extends keyof Sockets>(path: P, hear: (message: Sockets[P]["sends"]) => void): Connection<P> {
+  const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`);
+  socket.addEventListener("message", (event) => {
+    let message: unknown;
+    try {
+      message = JSON.parse(String(event.data));
+    } catch {
+      message = undefined;
+    }
+    const wrong = problem(sends[path], message, path);
+    if (wrong === undefined) hear(message as Sockets[P]["sends"]);
+    else console.error(`unexpected message: ${wrong}`);
+  });
+  return {
+    socket,
+    send(message) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    },
+  };
 }

@@ -16,6 +16,9 @@ const CLIENT: &str = include_str!("client.ts");
 /// const account = await api("PUT /me/username", {username: "ada"});
 /// ```
 ///
+/// A WebSocket route with [`Router::messages`] gets `connect`, whose messages
+/// are typed and checked the same way.
+///
 /// The compiler checks the route, the body, and the use of the answer. The
 /// browser checks each answer against the same types when it arrives, so a
 /// value of the wrong shape never gets into the app. Write it to a file from
@@ -58,6 +61,19 @@ pub fn typescript<S>(router: &Router<S>) -> String {
             side(&operation.answer)
         ));
     }
+    out.push_str("}\n\n/** Every WebSocket route, with the messages it takes and sends. */\nexport interface Sockets {\n");
+    let sockets: Vec<(&Operation, &Value, &Value)> = router
+        .operations()
+        .iter()
+        .filter_map(|operation| operation.messages.as_ref().map(|(takes, sends)| (operation, takes, sends)))
+        .collect();
+    for (operation, takes, sends) in &sockets {
+        if !operation.summary.is_empty() {
+            out.push_str(&format!("  /** {} */\n", plain(&operation.summary)));
+        }
+        let (takes, sends) = (type_of(takes), type_of(sends));
+        out.push_str(&format!("  \"{}\": {{ takes: {takes}; sends: {sends} }};\n", operation.path));
+    }
     out.push_str("}\n\nconst types: Record<string, Shape> = {\n");
     for (name, schema) in &types {
         out.push_str(&format!("  {name}: {},\n", shape(schema)));
@@ -67,6 +83,10 @@ pub fn typescript<S>(router: &Router<S>) -> String {
         if let Some(answer) = &operation.answer {
             out.push_str(&format!("  \"{} {}\": {},\n", operation.method, operation.path, shape(answer)));
         }
+    }
+    out.push_str("};\n\nconst sends: Record<keyof Sockets, Shape> = {\n");
+    for (operation, _, sends) in &sockets {
+        out.push_str(&format!("  \"{}\": {},\n", operation.path, shape(sends)));
     }
     out.push_str("};\n\n");
     out.push_str(CLIENT);
@@ -112,6 +132,27 @@ fn type_of(schema: &Value) -> String {
         Some("integer" | "number") => "number".to_string(),
         Some("boolean") => "boolean".to_string(),
         Some("null") => "null".to_string(),
+        Some("array") if matches!(schema.get("prefixItems"), Some(Value::Array(_))) => {
+            let parts: Vec<String> = match schema.get("prefixItems") {
+                Some(Value::Array(parts)) => parts.iter().map(type_of).collect(),
+                _ => Vec::new(),
+            };
+            format!("[{}]", parts.join(", "))
+        }
+        Some("object") => match (schema.get("properties"), schema.get("additionalProperties")) {
+            (Some(Value::Object(fields)), _) => {
+                let fields: Vec<String> = fields
+                    .iter()
+                    .map(|(name, inner)| {
+                        let mark = if is_required(schema, name) { "" } else { "?" };
+                        format!("{name}{mark}: {}", type_of(inner))
+                    })
+                    .collect();
+                format!("{{ {} }}", fields.join("; "))
+            }
+            (None, Some(inner)) => format!("Record<string, {}>", type_of(inner)),
+            _ => "unknown".to_string(),
+        },
         Some("array") => format!("Array<{}>", schema.get("items").map_or_else(|| "unknown".to_string(), type_of)),
         _ => "unknown".to_string(),
     }
@@ -124,7 +165,7 @@ fn shape(schema: &Value) -> String {
             Value::Object(fields) => Value::Object(
                 fields
                     .iter()
-                    .filter(|(name, _)| names || !matches!(name.as_str(), "description" | "additionalProperties"))
+                    .filter(|(name, inner)| names || (name != "description" && !matches!(inner, Value::Bool(_))))
                     .map(|(name, inner)| match (name.as_str(), names, inner.as_str()) {
                         ("$ref", false, Some(path)) => {
                             (name.clone(), Value::String(path.rsplit('/').next().unwrap_or("").to_string()))
@@ -144,7 +185,11 @@ fn shape(schema: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::json::{FromJson, Schema, ToJson};
+    use std::collections::BTreeMap;
+
+    use axum::http::Response;
+    use axum::json::{FromJson, Nothing, Schema, ToJson};
+    use axum::ws::WebSocketUpgrade;
     use axum::{HttpError, Json};
 
     #[derive(FromJson, Schema)]
@@ -163,6 +208,50 @@ mod tests {
 
     fn rename(Json(new): Json<NewName>) -> Result<Json<Account>, HttpError> {
         Ok(Json(Account { username: new.username, description: None, ids: Vec::new() }))
+    }
+
+    #[derive(FromJson, Schema)]
+    struct Say {
+        text: String,
+    }
+
+    #[derive(FromJson, Schema)]
+    #[allow(non_camel_case_types)]
+    enum ToServer {
+        say(Say),
+        leave(Nothing),
+    }
+
+    #[derive(ToJson, Schema)]
+    struct Heard {
+        at: (f64, f64),
+        votes: BTreeMap<String, i64>,
+    }
+
+    #[derive(ToJson, Schema)]
+    #[allow(non_camel_case_types)]
+    enum ToBrowser {
+        heard(Heard),
+    }
+
+    fn live(socket: WebSocketUpgrade) -> Response {
+        socket.on_upgrade(|_| ())
+    }
+
+    #[test]
+    fn a_socket_has_typed_messages() {
+        let router = Router::new().get("/live", live).doc("The room").messages::<ToServer, ToBrowser>();
+        let text = typescript(&router);
+        for part in [
+            "export interface Say {\n  type: \"say\";\n  text: string;\n}",
+            "export type ToServer = Say | { type: \"leave\" };",
+            "  at: [number, number];\n  votes: Record<string, number>;\n",
+            "  /** The room */\n  \"/live\": { takes: ToServer; sends: ToBrowser };\n",
+            "  \"/live\": {\"$ref\":\"ToBrowser\"},",
+            r#""votes":{"type":"object","additionalProperties":{"type":"integer"}}"#,
+        ] {
+            assert!(text.contains(part), "{part} is not in {text}");
+        }
     }
 
     #[test]
