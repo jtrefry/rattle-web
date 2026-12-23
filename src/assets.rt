@@ -149,6 +149,7 @@ impl Assets {
         router.get(&route, move |Path(file): Path<String>, headers: HeaderMap| -> Response {
             assets.respond(&file, &headers)
         })
+        .public()
     }
 }
 

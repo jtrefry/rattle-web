@@ -10,13 +10,13 @@
 #![dialect(Rust)]
 
 use std::env;
-use std::net::TcpListener;
+use std::net::SocketAddr;
 use std::path::Path as FilePath;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 use axum::http::{HeaderMap, Response, StatusCode};
-use axum::{Cookies, Form, FromForm, IntoResponse, Path, State};
+use axum::{Cookies, Form, FromForm, IntoResponse, Path, ServeConfig, State};
 use json::ToJson;
 use web::{is_fragment, redirect, Assets, Html, Sessions};
 
@@ -203,21 +203,18 @@ fn main() -> ExitCode {
     let app = App { tasks: Arc::new(Mutex::new(Vec::new())), sessions, head };
     let router = web::router(app)
         .get("/", home)
+        .public()
         .post("/tasks", add)
+        .public()
         .post("/tasks/{id}/toggle", toggle)
+        .public()
         .post("/sign-in", sign_in)
-        .post("/sign-out", sign_out);
+        .public()
+        .post("/sign-out", sign_out)
+        .public();
     let router = assets.route(router);
-    let address = format!("127.0.0.1:{}", env::var("PORT").unwrap_or_else(|_| "3000".to_string()));
-    let listener = match TcpListener::bind(&address) {
-        Ok(listener) => listener,
-        Err(error) => {
-            eprintln!("tasks: cannot listen on {address}: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    println!("tasks: listening on http://{address}");
-    match axum::serve(listener, router) {
+    let port = env::var("PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(3000);
+    match axum::run(SocketAddr::from(([127, 0, 0, 1], port)), router, ServeConfig::new()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("tasks: {error}");
