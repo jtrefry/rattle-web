@@ -40,6 +40,15 @@ rattle_test(
     proved = False,
 )
 
+# The app in README.md.
+rattle_binary(
+    name = "hello",
+    const_eval = True,
+    root = "examples/hello/main.rt",
+    srcs = ["examples/hello/main.rt"],
+    deps = DEPS + [":web"],
+)
+
 # JSON routes with a TypeScript client, as in GUIDE.md step 8.
 rattle_binary(
     name = "typed",

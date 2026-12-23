@@ -106,6 +106,9 @@ jobs:
       - name: Test
         run: bazel test //... --test_output=errors
 
+      - name: Check the README's program
+        run: scripts/check_readme.py
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:

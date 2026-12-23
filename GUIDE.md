@@ -110,7 +110,7 @@ fn task_item(list: &mut Html, id: usize, task: &Task) {
 }
 ```
 
-If the build says "`task_item` has goals that its tactic doesn't prove", something on the line it names could panic. The README's table "Apps that never panic" lists the usual causes and what to write instead: `get` for indexing, `saturating_add` for `+`, `?` for `unwrap`.
+If the build says "`task_item` has goals that its tactic doesn't prove", something on the line it names could panic. The table ["Apps that never panic"](docs/reference.md#apps-that-never-panic) lists the usual causes and what to write instead: `get` for indexing, `saturating_add` for `+`, `?` for `unwrap`.
 
 Check: `bazel build //:tasks` passes. Then add `let _ = task.title.as_bytes()[999];` to `task_item` and see the build refuse it. Take it out again.
 
@@ -218,7 +218,7 @@ fn changed(app: &App, headers: &HeaderMap) -> Response {
 
 Take `headers: HeaderMap` in `add` and return `Ok(changed(&app, &headers))`. Do the same for the toggle form in `task_item`, with a `toggle` handler on `/tasks/{id}/toggle` that takes `Path(id): Path<usize>`. Anything else in the path is a `404`.
 
-Put `("data-boost", "")` on `<body>` to make same-site links fetch the next page, swap the body, and prefetch on hover. The README lists every attribute.
+Put `("data-boost", "")` on `<body>` to make same-site links fetch the next page, swap the body, and prefetch on hover. [The reference](docs/reference.md#the-browser-runtime) lists every attribute.
 
 Check: adding and toggling no longer reload the page, and they still work with JavaScript off.
 
@@ -367,7 +367,7 @@ Check: write the client again in CI and run `git diff --exit-code src/api.ts`, t
 
 ## Rules for agents
 
-- Keep `#![never_panics]`. If a function will not prove, use the fix table in the README rather than removing the mark.
+- Keep `#![never_panics]`. If a function will not prove, use the [fix table](docs/reference.md#apps-that-never-panic) rather than removing the mark.
 - Never call `Html::trusted` on anything a user can influence.
 - Take input through typed extractors (`Form`, `Json`, `Path`, `Query`), and answer with the error they give.
 - Take the caller from `SignedIn`, never from the body or the path. Mark a route `public` only when strangers may call it.
