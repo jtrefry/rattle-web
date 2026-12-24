@@ -87,25 +87,37 @@ function problem(shape: Shape, value: unknown, at: string): string | undefined {
   }
 }
 
-export interface Options {
-  /** Values for the `{names}` in the route. */
-  path?: Record<string, string>;
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
-}
+/** The values that go in a route's URL, and how to send the request. */
+export type Options<R extends keyof Routes> =
+  & (Routes[R] extends { path: infer P } ? { path: P } : unknown)
+  & (Routes[R] extends { query: infer Q } ? (Record<never, never> extends Q ? { query?: Q } : { query: Q }) : unknown)
+  & { headers?: Record<string, string>; signal?: AbortSignal };
 
-type Rest<R extends keyof Routes> = Routes[R]["body"] extends undefined
-  ? [body?: undefined, options?: Options]
-  : [body: Routes[R]["body"], options?: Options];
+type Rest<R extends keyof Routes> = Record<never, never> extends Options<R>
+  ? (Routes[R]["body"] extends undefined
+    ? [body?: undefined, options?: Options<R>]
+    : [body: Routes[R]["body"], options?: Options<R>])
+  : [body: Routes[R]["body"], options: Options<R>];
+
+/** The URL of a route, with its values in place. */
+function address(pattern: string, path: Record<string, unknown> = {}, query: Record<string, unknown> = {}): string {
+  const values = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    for (const one of Array.isArray(value) ? value : [value]) if (one !== undefined) values.append(name, String(one));
+  }
+  const filled = pattern.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(String(path[name])));
+  return values.size > 0 ? `${filled}?${values}` : filled;
+}
 
 /**
  * Call a route, such as `api("PUT /me/username", {username: "ada"})`.
  * Resolves to its checked answer, or throws an `ApiError` with the server's
  * own message.
  */
-export async function api<R extends keyof Routes>(route: R, ...[body, options = {}]: Rest<R>): Promise<Routes[R]["answer"]> {
+export async function api<R extends keyof Routes>(route: R, ...[body, given]: Rest<R>): Promise<Routes[R]["answer"]> {
   const [method = "GET", pattern = "/"] = route.split(" ");
-  const path = pattern.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(options.path?.[name] ?? ""));
+  const options: { path?: Record<string, unknown>; query?: Record<string, unknown>; headers?: Record<string, string>; signal?: AbortSignal } = given ?? {};
+  const path = address(pattern, options.path, options.query);
   const init: RequestInit = { method, headers: { ...options.headers } };
   if (body !== undefined) {
     init.headers = { ...options.headers, "Content-Type": "application/json" };

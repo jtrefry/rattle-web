@@ -13,7 +13,7 @@ What the library offers. [GUIDE.md](../GUIDE.md) builds an app with it, step by 
 - `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`. `start` and `end` give a cookie to add to the reply.
 - `Passkeys`, with `new`, `issue`, `register`, `verify`, `redeem`, and `site`: sign-in with a face, fingerprint, or device PIN, and no password or email.
 - `SignedIn`, the extractor for the caller's account, from the `Accounts` trait on the app's state.
-- `typescript::<App>()`: a TypeScript client made from the routes' own types. It has a type for each JSON type, `api("PUT /me/username", {username})`, and `connect("/ws", hear)`, and it checks every answer and message as it arrives.
+- `typescript::<App>()`: a TypeScript client made from the routes' own types. It has a type for each JSON type, `api("PUT /me/username", {username})`, whose last argument holds the values for the path and the query, and `connect("/ws", hear)`, and it checks every answer and message as it arrives.
 - `redirect(path)`: `303 See Other` to a path on this site only.
 - `Assets::script(name)`: a module script tag with Subresource Integrity. `Html::island(tag, &props, body)`: a Web Component with JSON props and a fallback.
 - `Assets::add_runtime` adds `rattle.js`; `is_fragment(&headers)` tells a fragment request from a page.
