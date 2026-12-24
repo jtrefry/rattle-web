@@ -13,7 +13,9 @@ export interface Account { username: string; note?: string | null; ids: Array<nu
 export interface NewName { username: string }
 export interface Routes {
   "PUT /me/username": { body: NewName; answer: Account };
-  "GET /snakes/{id}": { body: undefined; answer: Account };
+  "GET /snakes/{id}": { path: { id: string }; body: undefined; answer: Account };
+  "GET /dens/{den}": { path: { den: number }; query: { name: string; level?: number | undefined; with?: Array<string> | undefined }; body: undefined; answer: Account };
+  "GET /snakes": { query: { after?: string | undefined; done?: boolean | undefined }; body: undefined; answer: Account };
 }
 export interface Say { type: "say"; text: string }
 export type ToBrowser = Heard | { type: "bye" };
@@ -27,7 +29,7 @@ const types: Record<string, Shape> = {
     ids: {type: "array", items: {type: "integer"}}, level: {type: "string", enum: ["Easy", "Hard"]}}, required: ["username", "ids", "level"]},
 };
 const answers: Partial<Record<keyof Routes, Shape>> = {
-  "PUT /me/username": {$ref: "Account"}, "GET /snakes/{id}": {$ref: "Account"},
+  "PUT /me/username": {$ref: "Account"}, "GET /snakes/{id}": {$ref: "Account"}, "GET /snakes": {$ref: "Account"}, "GET /dens/{den}": {$ref: "Account"},
 };
 TS
 cat "$root/src/client.ts" >>"$work/api.ts"
@@ -47,24 +49,36 @@ assert.equal(seen?.init.body, '{"username":"ada"}');
 await api("GET /snakes/{id}", undefined, {path: {id: "a/b"}});
 assert.equal(seen?.path, "/snakes/a%2Fb");
 assert.equal(seen?.init.body, undefined);
+await api("GET /dens/{den}", undefined, {path: {den: 3}, query: {name: "a b&c", level: undefined, with: ["x", "y"]}});
+assert.equal(seen?.path, "/dens/3?name=a+b%26c&with=x&with=y");
+await api("GET /snakes");
+assert.equal(seen?.path, "/snakes");
+await api("GET /snakes", undefined, {query: {after: "", done: false}});
+assert.equal(seen?.path, "/snakes?after=&done=false");
 for (const extra of [{note: null}, {note: "x"}, {newer: 1}]) {
   reply = () => Response.json({...good, ...extra});
-  await api("GET /snakes/{id}");
+  await api("GET /snakes");
 }
 for (const wrong of [{username: 1}, {ids: [1.5]}, {ids: {}}, {level: "Odd"}, {note: 3}, {username: undefined}]) {
   reply = () => Response.json({...good, ...wrong});
-  await assert.rejects(api("GET /snakes/{id}"), /could not be read/, JSON.stringify(wrong));
+  await assert.rejects(api("GET /snakes"), /could not be read/, JSON.stringify(wrong));
 }
 reply = () => Response.json({error: "taken"}, {status: 409});
 await assert.rejects(api("PUT /me/username", {username: "x"}), (error) => error instanceof ApiError && error.status === 409 && error.message === "taken");
 reply = () => { throw new TypeError("offline"); };
-await assert.rejects(api("GET /snakes/{id}"), (error) => error instanceof ApiError && error.status === 0);
+await assert.rejects(api("GET /snakes"), (error) => error instanceof ApiError && error.status === 0);
 // @ts-expect-error A misspelled field does not compile.
 void (() => api("PUT /me/username", {user: "ada"}));
 // @ts-expect-error Nor does a route that is not there.
 void (() => api("GET /nothing"));
 // @ts-expect-error Nor does a missing body.
 void (() => api("PUT /me/username"));
+// @ts-expect-error Nor does a missing value in the path.
+void (() => api("GET /snakes/{id}"));
+// @ts-expect-error Nor a missing query that the route needs.
+void (() => api("GET /dens/{den}", undefined, {path: {den: 3}}));
+// @ts-expect-error Nor one that it does not know.
+void (() => api("GET /snakes", undefined, {query: {before: "x"}}));
 class FakeSocket extends EventTarget {
   static OPEN = 1;
   static last: FakeSocket;

@@ -52,7 +52,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-axum
-          ref: b816149df3f1d3d31fc12b7dd559987d78aa5fb5
+          ref: 7b4ce6b648a64e3c6db378273f7264fce2cd73c7
           path: rattle-axum
 
       - name: Check out rattle-gzip

@@ -352,7 +352,9 @@ import { api } from "./api.ts";
 const task = await api("POST /tasks", { title: "Water the ferns" });
 ```
 
-The compiler checks the route, the body, and how the answer is used. The browser checks each answer when it arrives. A refusal is thrown as an `ApiError` with the server's own message, ready to show.
+Values for the path and the query of a route go last, as its `Path` and `Query` take them: `api("GET /lists/{list}/tasks", undefined, { path: { list: 3 }, query: { after: "b" } })`.
+
+The compiler checks the route, its values, the body, and how the answer is used. The browser checks each answer when it arrives. A refusal is thrown as an `ApiError` with the server's own message, ready to show.
 
 **Live messages** work the same way. A handler that takes `WebSocketUpgrade<ToServer, ToBrowser>`, where both are enums that derive `Schema`, has them checked on both sides. Call `connect("/ws", hear)` in the browser.
 

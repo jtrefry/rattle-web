@@ -16,6 +16,12 @@ const CLIENT: &str = include_str!("client.ts");
 /// const account = await api("PUT /me/username", {username: "ada"});
 /// ```
 ///
+/// Values for the path and the query go last, and the compiler asks for them:
+///
+/// ```ts
+/// const notes = await api("GET /lists/{list}/notes", undefined, {path: {list: 3}, query: {after: "b"}});
+/// ```
+///
 /// A route that takes a [`WebSocketUpgrade`](axum::ws::WebSocketUpgrade) gets `connect`, whose messages
 /// are typed and checked the same way.
 ///
@@ -55,9 +61,10 @@ pub fn typescript<App: Service>() -> String {
         }
         let side = |schema: &Option<Value>| schema.as_ref().map_or_else(|| "undefined".to_string(), type_of);
         out.push_str(&format!(
-            "  \"{} {}\": {{ body: {}; answer: {} }};\n",
+            "  \"{} {}\": {{ {}body: {}; answer: {} }};\n",
             operation.method,
             operation.path,
+            address(operation),
             side(&operation.body),
             side(&operation.answer)
         ));
@@ -91,6 +98,28 @@ pub fn typescript<App: Service>() -> String {
     }
     out.push_str("};\n\n");
     out.push_str(CLIENT);
+    out
+}
+
+/// The values that go in the URL of a route, when it takes any.
+fn address(operation: &Operation) -> String {
+    let mut out = String::new();
+    let path = operation.path_values();
+    if !path.is_empty() {
+        let values: Vec<String> = path.iter().map(|(name, schema)| format!("{name}: {}", type_of(schema))).collect();
+        out.push_str(&format!("path: {{ {} }}; ", values.join("; ")));
+    }
+    if !operation.query.is_empty() {
+        let values: Vec<String> = operation
+            .query
+            .iter()
+            .map(|value| {
+                let kind = type_of(&value.schema);
+                if value.required { format!("{}: {kind}", value.name) } else { format!("{}?: {kind} | undefined", value.name) }
+            })
+            .collect();
+        out.push_str(&format!("query: {{ {} }}; ", values.join("; ")));
+    }
     out
 }
 
@@ -188,7 +217,7 @@ mod tests {
     use super::*;
     use axum::json::{FromJson, Nothing, Schema, ToJson};
     use axum::ws::WebSocketUpgrade;
-    use axum::{routes, Answered, Dict, HttpError, Json};
+    use axum::{routes, Answered, Dict, FromForm, HttpError, Json, Path, Query};
 
     #[derive(FromJson, Schema)]
     struct NewName {
@@ -237,6 +266,17 @@ mod tests {
         Ok(Answered)
     }
 
+    #[derive(FromForm)]
+    struct Search {
+        name: String,
+        level: Option<u32>,
+        with: Vec<String>,
+    }
+
+    fn search(Path(den): Path<u32>, Query(search): Query<Search>) -> Json<Vec<String>> {
+        Json(vec![format!("{den} {} {:?} {:?}", search.name, search.level, search.with)])
+    }
+
     fn page() -> &'static str {
         "page"
     }
@@ -247,6 +287,7 @@ mod tests {
         /// Take a */ name
         PUT "/me/username" public => rename,
         GET "/" public => page,
+        GET "/dens/{den}/snakes" public => search,
         /// The room
         GET "/live" public => live,
     } }
@@ -273,6 +314,7 @@ mod tests {
             "/** A player. */\nexport interface Account {\n  /** What others see. */\n  username: string;\n  description?: string | null;\n  ids: Array<number>;\n}",
             "  /** Take a * / name */\n  \"PUT /me/username\": { body: NewName; answer: Account };\n",
             r#"  "PUT /me/username": {"$ref":"Account"},"#,
+            "  \"GET /dens/{den}/snakes\": { path: { den: number }; query: { name: string; level?: number | undefined; with?: Array<string> | undefined }; body: undefined; answer: Array<string> };\n",
             r#""description":{"anyOf":[{"type":"string"},{"type":"null"}]}"#,
             "export async function api<",
         ] {
