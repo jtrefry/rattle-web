@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="#try-it">Try it</a> · <a href="GUIDE.md">Build an app in 9 steps</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a>
+  <a href="https://rattletrail.com"><b>Play the showcase</b></a> · <a href="#try-it">Try it</a> · <a href="GUIDE.md">Build an app in 9 steps</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a>
 </p>
 
 ---
@@ -110,7 +110,9 @@ And it stays easy to work in, for an agent or for you:
 
 ## Seen in the wild: a multiplayer 3D game
 
-[Rattle Trail](https://github.com/jtrefry/rattle-trail) is built on Rattle Web and its sister, [Rattle Tiny API](https://github.com/jtrefry/rattle-tiny-api), with AI writing the code. It has passkey accounts, a live world over WebSockets, and about 30 routes.
+[![A hiker on a forest path at a coiled golden rattlesnake, with a red ring that shows how far it can bite.](https://raw.githubusercontent.com/jtrefry/rattle-trail/main/docs/images/trail.jpg)](https://rattletrail.com)
+
+**[Play it now](https://rattletrail.com)**, free in your browser. [Rattle Trail](https://github.com/jtrefry/rattle-trail) is the showcase for Rattle Web. It is built on this framework and its sister, [Rattle Tiny API](https://github.com/jtrefry/rattle-tiny-api), with AI writing the code. It has passkey accounts, a live world over WebSockets, and about 30 routes.
 
 - Both of its servers are proved never to panic, from `main` down.
 - The game server is one 2.9 MB program.
@@ -171,7 +173,7 @@ should be able to call it, and list those routes for me at the end.
 | [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api) | JSON APIs: keys, a store, OpenAPI |
 | [rattle-axum](https://github.com/jtrefry/rattle-axum) | The routes, extractors, WebSockets, and server under both |
 | [rattle-http](https://github.com/jtrefry/rattle-http), [rattle-json](https://github.com/jtrefry/rattle-json), [rattle-crypto](https://github.com/jtrefry/rattle-crypto), [rattle-postgres](https://github.com/jtrefry/rattle-postgres), [rattle-gzip](https://github.com/jtrefry/rattle-gzip) | The parts, each usable alone |
-| [rattle-trail](https://github.com/jtrefry/rattle-trail) | A multiplayer 3D game built on all of it |
+| [rattle-trail](https://github.com/jtrefry/rattle-trail) | The showcase: a multiplayer 3D game. [Play it now](https://rattletrail.com) |
 
 [Goals and progress](docs/goals.md): 10 of 10 done. To work on Rattle Web itself, start with [AGENTS.md](AGENTS.md), and test with `bazel test //...`, `scripts/test_runtime.sh`, and `scripts/test_client.sh`.
 
