@@ -23,6 +23,8 @@ use std::fmt;
 use axum::json::{self, Value};
 use axum::Mutex;
 
+ghost { from Rattle.std.specs.Fmt use message };
+
 /// How long a challenge may wait for its answer, in seconds.
 const LIFETIME: u64 = 5 * 60;
 /// Used challenges remembered at once. Each is forgotten when it expires.
@@ -65,8 +67,11 @@ pub enum PasskeyError {
 }
 
 impl fmt::Display for PasskeyError {
+    // Printing one cannot panic, so a proved app may use it in `format!`.
+    ghost shows = { λ _. Some message };
+
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        let why = match self {
             PasskeyError::Malformed => "the passkey's answer could not be read",
             PasskeyError::Challenge => "the passkey took too long; try again",
             PasskeyError::Origin => "the passkey is for another site",
@@ -74,7 +79,8 @@ impl fmt::Display for PasskeyError {
             PasskeyError::Algorithm => "this kind of passkey is not supported",
             PasskeyError::Signature => "the passkey's signature is wrong",
             PasskeyError::Unavailable => "passkeys are unavailable; try again",
-        })
+        };
+        write!(f, "{why}")
     }
 }
 
