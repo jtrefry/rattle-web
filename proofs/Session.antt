@@ -1,0 +1,100 @@
+-- SPDX-License-Identifier: MIT
+
+from RattleGenerated.Prelude use ThisTarget
+mod Session {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Numbers.Decimal use AreDigits, ReadsAs
+from Rattle.core.specs.Text.Str.Pattern use EndIs, IsFirstMatch, Matcher, NoneStarts
+from Rattle.core.specs.Text.Utf8 use IsFirst
+use Rattle.web.crate.needs {𝓁} as needs
+from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or
+from native.List use drop_left, get_elem?, length, lengths, take_left
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+pub session-unhex-loop-pair-preserved : needs.session-unhex-loop-pair-preserved-goal
+session-unhex-loop-pair-preserved k =
+    let hi = k.in_ok-high.field-0 in
+    let lo = k.in_ok-low.field-0 in
+    let joined : bit_and (bit_or (hi * 16 % 4294967296) lo) 255 % 256 ≡ hi * 16 + lo =
+      grind (bit_and-two-pow-sub-one 8 (bit_or (hi * 16) lo), mul-two-pow-bit_or 4 hi lo grind) in
+    grind (with_elements, joined)
+
+-- A decimal expiry (possibly starting with '+') contains no dot.
+digits : (xs ys a b : List ℕ) → AreDigits xs
+    → xs ++ (46 ∷ a) ≡ ys ++ (46 ∷ b) → length xs ≤ length ys
+digits [] _ _ _ _ _ = omega
+digits (_ ∷ _) [] _ _ h e = absurd (grind only (h, e))
+digits (_ ∷ xs) (_ ∷ ys) a b h e = omega (digits xs ys a b h.1 (cc only e))
+
+decimal : (xs ys a b : List ℕ) (n : ℕ) → ReadsAs xs n
+    → xs ++ (46 ∷ a) ≡ ys ++ (46 ∷ b) → length xs ≤ length ys
+decimal xs ys a b n (inl h) e = digits xs ys a b h.1 e
+decimal xs [] a b n (inr (ds, sign, _)) e = absurd (grind only (sign, e))
+decimal xs (_ ∷ ys) a b n (inr (ds, sign, h)) e =
+    grind only (sign, lengths, digits ds ys a b h.1 (cc only (sign, e)))
+
+dot : (xs a : List ℕ) → get_elem? (xs ++ (46 ∷ a)) (length xs) ≡ some 46
+dot [] _ = refl
+dot (_ ∷ xs) a = dot xs a
+
+abbrev Dot : Matcher
+Dot = EndIs IsFirst (λ c. c ≡ 46)
+
+before : (text xs a : List ℕ) (n : ℕ) → text ≡ xs ++ (46 ∷ a)
+    → NoneStarts Dot text 0 n → n ≤ length xs
+before text xs a n e h =
+    let misses = h (length xs) omega in
+    let impossible : length xs < n → ⊥ = λ lt.
+      misses lt (grind only (lengths, e), λ b _ f. grind only (dot xs a, e, f))
+        46 a (inl omega, cc only (drop_left xs (46 ∷ a), e)) refl in
+    grind only impossible
+
+split : {text ys b : List ℕ} → ((m : List ℕ) × IsFirstMatch Dot text 0 ys m b)
+    → text ≡ ys ++ (46 ∷ b)
+split (m, (e, (c, rest, first, same, len), _)) = grind only (e, first, same, len, lengths)
+
+unique : {text ys b : List ℕ} → ((m : List ℕ) × IsFirstMatch Dot text 0 ys m b)
+    → (xs a : List ℕ) (n : ℕ) → text ≡ xs ++ (46 ∷ a) → ReadsAs xs n → (xs ≡ ys) × (a ≡ b)
+unique {text} {ys} {b} found xs a n e read =
+    let other = split found in
+    let same : length xs ≡ length ys = omega only
+          (before text xs a (length ys) e found.1.2, decimal xs ys a b n read (cc only (e, other))) in
+    grind only (same, e, other, take_left xs (46 ∷ a), take_left ys (46 ∷ b),
+        drop_left xs (46 ∷ a), drop_left ys (46 ∷ b))
+
+pub session-read_payload-returns-in_err-expires : needs.session-read_payload-returns-in_err-expires-goal
+session-read_payload-returns-in_err-expires k value =
+    (λ e. absurd (cc only e), λ (_, xs, a, _, e, _, _, _, _, _).
+      absurd (grind only (lengths, e, before k.args.payload.now xs a (length k.args.payload.now + 1)
+          e (rw k.in_err-expires.is at k.split_once-expires.ensures.value))))
+
+pub session-read_payload-returns-in_err-ok : needs.session-read_payload-returns-in_err-ok-goal
+session-read_payload-returns-in_err-ok k value =
+    let found = rw k.in_ok-expires.is at k.split_once-expires.ensures.value in
+    (λ e. absurd (cc only e), λ (_, xs, a, n, e, read, fits, _, _, _).
+      absurd (grind (unique found xs a n e read, k.parse.ensures.value n)))
+
+pub session-read_payload-returns-then-ok-at : needs.session-read_payload-returns-then-ok-at-goal
+session-read_payload-returns-then-ok-at k value =
+    let found = rw k.in_ok-expires.is at k.split_once-expires.ensures.value in
+    (λ e. absurd (cc only e), λ (_, xs, a, n, e, read, fits, later, _, _).
+      absurd (grind (unique found xs a n e read, k.parse.ensures.value n)))
+
+pub session-read_payload-returns-in_err-unhex : needs.session-read_payload-returns-in_err-unhex-goal
+session-read_payload-returns-in_err-unhex k value =
+    let found = rw k.in_ok-expires.is at k.split_once-expires.ensures.value in
+    (λ e. absurd (cc only e), λ (_, xs, a, n, e, read, _, _, hex, _).
+      absurd (grind (unique found xs a n e read)))
+
+pub session-read_payload-returns : needs.session-read_payload-returns-goal
+session-read_payload-returns k value =
+    let found = rw k.in_ok-expires.is at k.split_once-expires.ensures.value in
+    let n = k.in_ok-ok.field-0 in
+    let time = (k.parse.ensures.value n).0 grind in
+    (λ ok. (k.if-not-verified.is, k.in_ok-expires.field-0.0.now, k.in_ok-expires.field-0.1.now,
+        n, split found, time.0, time.1, k.if-ok-at.is, grind, grind),
+      λ (_, xs, a, t, e, read, _, _, hex, utf8). grind (unique found xs a t e read))

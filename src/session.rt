@@ -71,15 +71,25 @@ impl Sessions {
         let tag = unhex(tag)?;
         let mut mac = crypto::HmacSha256::new(&self.key);
         mac.update(payload.as_bytes());
-        if !mac.verify(&tag) {
-            return None;
-        }
-        let (expires, value) = payload.split_once('.')?;
-        if expires.parse::<u64>().ok()? <= at {
-            return None;
-        }
-        String::from_utf8(unhex(value)?).ok()
+        read_payload(mac.verify(&tag), payload, at)
     }
+}
+
+// Given the tag verdict for this payload, read exactly the session value
+// if and only if the tag passed, the decimal expiry is after `at`, and
+// the hex after the dot decodes to UTF-8.
+#[total]
+fn read_payload(verified: bool, payload: &str, at: u64) -> Option<String>
+    ensures { (value : List ℕ) → result ≡ Some value ↔ specs.Accepts verified payload.now at value }
+{
+    if !verified {
+        return None;
+    }
+    let (expires, value) = payload.split_once('.')?;
+    if expires.parse::<u64>().ok()? <= at {
+        return None;
+    }
+    String::from_utf8(unhex(value)?).ok()
 }
 
 fn now() -> u64 {
@@ -94,7 +104,10 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-fn unhex(text: &str) -> Option<Vec<u8>> {
+#[total]
+fn unhex(text: &str) -> Option<Vec<u8>>
+    ensures { result ≡ specs.decode text.now [] }
+{
     let mut out = Vec::with_capacity(text.len() / 2);
     for pair in text.as_bytes().chunks(2) {
         let [high, low] = pair else {
@@ -130,6 +143,15 @@ mod tests {
         assert!(set.contains("; HttpOnly; Secure; SameSite=Lax"));
         assert!(set.contains("Max-Age=604800"));
         assert_eq!(sessions().read(&returned(&started)), Some("user-42 ünïcode".to_string()));
+    }
+
+    #[test]
+    fn a_session_expires_at_the_named_second() {
+        // HMAC-SHA-256 of "+0010.4164C3a9" with the test key, made with Python's hmac.
+        let cookie = "+0010.4164C3a9.85c520411025218eb6c93137f9bf842749aa6050d78992e0e6b081edd61f2c12";
+        let cookies = Cookies(vec![("session".to_string(), cookie.to_string())]);
+        assert_eq!(sessions().read_at(&cookies, 9), Some("Adé".to_string()));
+        assert_eq!(sessions().read_at(&cookies, 10), None);
     }
 
     #[test]

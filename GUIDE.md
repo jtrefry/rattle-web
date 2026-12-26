@@ -19,7 +19,7 @@ rattle-web/
 my-app/            your app
 ```
 
-`my-app/MODULE.bazel` declares each library as `rattle-web/MODULE.bazel` does: a `bazel_dep` and a `local_path_override` with a relative path such as `../rattle-web`. Add `rattle_web` the same way. Rattle has no crate registry, so pin each clone to a release tag or commit. Copy `rattle-web/proofs/Lib.antt` to `my-app/proofs/Lib.antt`: with it, the compiler proves ordinary code by itself.
+`my-app/MODULE.bazel` declares each library as `rattle-web/MODULE.bazel` does: a `bazel_dep` and a `local_path_override` with a relative path such as `../rattle-web`. Add `rattle_web` the same way. Rattle has no crate registry, so pin each clone to a release tag or commit. Copy `rattle-web/examples/common/proofs/Lib.antt` to `my-app/proofs/Lib.antt`: with it, the compiler proves ordinary code by itself.
 
 `my-app/BUILD.bazel`:
 

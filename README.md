@@ -160,7 +160,7 @@ should be able to call it, and list those routes for me at the end.
 ## Read this before you ship
 
 - **Rattle is a research preview.** Anthropic says it is not security audited and should not be used in production. The same goes for this framework. Use it to learn, to prototype, and to see where this is going.
-- **What is proved:** memory safety, and that your code cannot panic. Escaping, sessions, and the rest are tested, not proved. Rattle's [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) says what its proofs rest on.
+- **What is proved:** memory safety, and that your code cannot panic. Given the tag verdict and time, the [session payload reader](src/session.rt) returns the exact value if and only if the tag passed and the payload is a future decimal `u64` expiry, a dot and a hex encoding of that UTF-8 value. The clock, cookie lookup, HMAC and escaping still rely on tests. Rattle's [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) says what its proofs rest on.
 - **What nobody can check for you:** whether a signed-in user *should* see that record. The compiler makes sure you asked who they are. The rule is yours.
 - **Running out of memory** still ends the process, so run it under something that restarts it.
 - **No TLS.** Put a proxy such as Caddy in front. The server needs x86-64 Linux.

@@ -107,7 +107,7 @@ web::routes! { App {
 
 ### Apps that never panic
 
-Start the app's root file with `#![never_panics]`, and copy this repo's `proofs/Lib.antt` into its `proofs` folder, which lets the compiler prove ordinary code by itself. If something could panic, the build fails with "`task` has goals that its tactic doesn't prove", and names the line. The usual causes and fixes:
+Start the app's root file with `#![never_panics]`, and copy `examples/common/proofs/Lib.antt` into its `proofs` folder, which lets the compiler prove ordinary code by itself. If something could panic, the build fails with "`task` has goals that its tactic doesn't prove", and names the line. The usual causes and fixes:
 
 | Cause | Use instead |
 |---|---|

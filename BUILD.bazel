@@ -43,6 +43,8 @@ rattle_test(
 rattle_binary(
     name = "hello",
     const_eval = True,
+    proofs = ["//examples/common:proofs/Lib.antt"],
+    specs = [],
     root = "examples/hello/main.rt",
     srcs = ["examples/hello/main.rt"],
     deps = DEPS + [":web"],
@@ -52,6 +54,8 @@ rattle_binary(
 rattle_binary(
     name = "typed",
     const_eval = True,
+    proofs = ["//examples/common:proofs/Lib.antt"],
+    specs = [],
     root = "examples/typed/main.rt",
     srcs = ["examples/typed/main.rt"],
     deps = DEPS + [
@@ -64,6 +68,8 @@ rattle_binary(
 rattle_binary(
     name = "tasks",
     const_eval = True,
+    proofs = ["//examples/common:proofs/Lib.antt"],
+    specs = [],
     root = "examples/tasks/main.rt",
     srcs = ["examples/tasks/main.rt"],
     deps = DEPS + [

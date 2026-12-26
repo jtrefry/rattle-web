@@ -1,0 +1,26 @@
+-- SPDX-License-Identifier: MIT
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.Decimal use ReadsAs
+from Rattle.core.specs.Text.Char use digit_value
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from native.Bool use ltb
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- Two hex digits per byte. Both letter cases are allowed.
+abbrev pub decode : (text out : List ℕ) → Option (List ℕ)
+decode [] out = some out
+decode (_ ∷ []) _ = none
+decode (a ∷ b ∷ rest) out =
+    let high = digit_value a in
+    let low = digit_value b in
+    cond (ltb high 16 && ltb low 16) (decode rest (out ++ [ high * 16 + low ])) none
+
+abbrev pub Accepts : Bool → List ℕ → ℕ → List ℕ → Type 0
+Accepts verified payload at value =
+    (verified ≡ true) × (expires : List ℕ) × (encoded : List ℕ) × (time : ℕ) ×
+    (payload ≡ expires ++ (46 ∷ encoded)) × ReadsAs expires time ×
+    time ≤ 2 ^ 64 - 1 × at < time × (decode encoded [] ≡ some value) × IsUtf8 value
