@@ -1,60 +1,40 @@
 # Reference
 
-What the library offers. [GUIDE.md](../GUIDE.md) builds an app with it, step by step.
+Everything in the framework. If you are new here, start with the [README](../README.md), or build an app with the [guide](../GUIDE.md).
 
-## Public API
+- [Routes](#routes)
+- [Pages](#pages)
+- [Forms and sessions](#forms-and-sessions)
+- [Security headers](#security-headers)
+- [CSS, images and scripts](#css-images-and-scripts)
+- [The browser script](#the-browser-script)
+- [Code that runs in the browser](#code-that-runs-in-the-browser)
+- [Apps that never panic](#apps-that-never-panic)
+- [Features in other libraries](#features-in-other-libraries)
 
-- `routes!`: the table of routes. It refuses cross-site posts, sends the security headers with every response, and does not build with a route that neither starts with a `Caller`, such as `SignedIn`, nor says `public`. Checks of your own go before the routes, as in `routes! { App, [rate_limit::limit] { ... } }`. The app's state implements `Site`, whose `headers` changes some of the headers.
-- `Html`, with `text`, `number`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` and `srcdoc` attributes are left out. Escaping does not make `script` and `style` safe, so put nothing from a request there. `Html` is in [rattle-html](https://github.com/jtrefry/rattle-html), so an email can use it too.
-- `Page(html)`: a page as an answer, with `text/html`.
-- `HtmlStream`, the extractor for a page sent section by section.
-- `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
-- `Assets`, with `new`, `load_dir`, `load_live`, `add`, `path`, `get`, `respond`, and `respond_plain`. `load_live` is for a developer's machine: files are read again for each request, and `path` gives plain names.
-- `redirect(path)`: `303 See Other` to a path on this site only.
-- `Assets::script(name)`: a module script tag with Subresource Integrity. `html.island(tag, &props, body)`, from the trait `web::Islands`: a Web Component with JSON props and a fallback.
-- `Assets::add_runtime` adds `rattle.js`; `is_fragment(&headers)` tells a fragment request from a page.
+## Routes
 
-### In libraries of their own
+`web::routes!` lists the routes of your app. It does three things for you:
 
-A site adds these when it needs them, so that it carries only what it uses.
+- It refuses requests from other websites that try to change something.
+- It adds the security headers to every response.
+- It checks that each route is marked `public`, or that its function starts with a caller such as `SignedIn`. If not, the app does not build.
 
-| For | Library |
+To run your own check before every request, put it in a list in front of the routes: `routes! { App, [rate_limit::limit] { ... } }`.
+
+The arguments and return values of the functions are described in [rattle-axum](https://github.com/jtrefry/rattle-axum#what-is-included).
+
+## Pages
+
+| Name | What it does |
 |---|---|
-| Who is signed in: `Sessions`, `SignedIn`, `Accounts` | [rattle-session](https://github.com/jtrefry/rattle-session) |
-| Sign-in with a face, a fingerprint, or a PIN | [rattle-passkey](https://github.com/jtrefry/rattle-passkey) |
-| Live messages | [rattle-websocket](https://github.com/jtrefry/rattle-websocket) |
-| A typed client for code in the browser | [rattle-typescript](https://github.com/jtrefry/rattle-typescript) |
-| A limit on how often somebody may call | [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit) |
+| `Html` | Builds HTML with `element`, `element_text`, `text`, `number`, `void`, `append` and `doctype`. Everything is escaped. It comes from [rattle-html](https://github.com/jtrefry/rattle-html), which describes it in detail |
+| `Html::trusted` | Adds HTML **without escaping it**. Use it only for HTML that you wrote yourself |
+| `Page(html)` | Sends the HTML as a page |
+| `HtmlStream` | Sends a page in parts. Take it as an argument, send the top of the page right away, and then each slow part when it is ready |
+| `redirect(path)` | Sends the browser to another page of the same site |
 
-### Forms and sessions
-
-```rust
-#[derive(FromForm)]
-struct Login {
-    email: String,
-    password: String,
-    remember: bool,
-}
-
-fn login(State(app): State<App>, Form(login): Form<Login>) -> Result<With<Response>, HttpError> {
-    let Some(user) = app.users.check(&login.email, &login.password) else {
-        return Err(HttpError::unauthorized("wrong email or password"));
-    };
-    Ok(with(redirect("/")).cookie(app.sessions.start(&user.id)))
-}
-
-fn home(State(app): State<App>, cookies: Cookies) -> Page {
-    let user = app.sessions.read(&cookies);
-    // ...
-}
-
-web::routes! { App {
-    GET "/" public => home,
-    POST "/login" public => login,
-} }
-```
-
-`Sessions` is from [rattle-session](https://github.com/jtrefry/rattle-session). Keep its key out of the source, and change it to end every session at once.
+A component is a function that writes into a `&mut Html`. The whole page is written into one piece of memory, which is fast.
 
 ```rust
 fn task_row(page: &mut Html, task: &Task) {
@@ -91,9 +71,109 @@ web::routes! { App {
 } }
 ```
 
-### Apps that never panic
+## Forms and sessions
 
-Start the app's root file with `#![never_panics]`, and copy this repo's `proofs/Lib.antt` into its `proofs` folder, which lets the compiler prove ordinary code by itself. If something could panic, the build fails with "`task` has goals that its tactic doesn't prove", and names the line. The usual causes and fixes:
+```rust
+#[derive(FromForm)]
+struct Login {
+    email: String,
+    password: String,
+    remember: bool,
+}
+
+fn login(State(app): State<App>, Form(login): Form<Login>) -> Result<With<Response>, HttpError> {
+    let Some(user) = app.users.check(&login.email, &login.password) else {
+        return Err(HttpError::unauthorized("wrong email or password"));
+    };
+    Ok(with(redirect("/")).cookie(app.sessions.start(&user.id)))
+}
+
+fn home(State(app): State<App>, cookies: Cookies) -> Page {
+    let user = app.sessions.read(&cookies);
+    // ...
+}
+
+web::routes! { App {
+    GET "/" public => home,
+    POST "/login" public => login,
+} }
+```
+
+`Sessions` comes from [rattle-session](https://github.com/jtrefry/rattle-session). Keep its key out of your source code. If you change the key, everyone is signed out.
+
+## Security headers
+
+Every page gets these protections:
+
+| Header | What it does |
+|---|---|
+| `Content-Security-Policy` | The browser loads scripts only from your own site, and does not run scripts that are written inside the page. With Trusted Types, scripts cannot insert HTML text either |
+| `X-Content-Type-Options` | The browser does not guess the type of a file |
+| `X-Frame-Options`, `frame-ancestors` | Other websites cannot show your page inside theirs |
+| `Referrer-Policy` | Limits what other websites learn about the page that a visitor came from |
+| `Cross-Origin-Opener-Policy` | Separates your page from other websites that open it |
+| `Cache-Control` | The browser and proxies do not keep a copy of the page, because it may be personal |
+
+To change a header for one page, use `with(page).header(name, value)`. To change it for the whole site, implement `Site::headers`. The default values are `PAGE_HEADERS` and `CONTENT_SECURITY_POLICY`.
+
+## CSS, images and scripts
+
+`Assets` serves your files. It reads and compresses them once, when the app starts, so that requests are fast. The name of each file contains a hash of its content. The browser can therefore keep the file for a year, and still gets the new version when it changes.
+
+| Name | What it does |
+|---|---|
+| `Assets::load_dir` | Loads a folder |
+| `Assets::load_live` | For your own computer: reads the files again on every request, so that you see changes right away |
+| `Assets::new`, `add` | Adds files one at a time |
+| `path(name)` | Returns the path of a file, with its hash |
+| `script(name)` | Returns a script tag. It contains a hash, and the browser refuses to run a file that does not match it |
+| `respond`, `respond_plain`, `get` | Answers a request for a file |
+| `add_runtime` | Adds `rattle.js` |
+
+## The browser script
+
+`rattle.js` updates part of a page without reloading all of it. You control it with attributes in your HTML, so you do not have to write JavaScript. It is about 1.5 KB when compressed, and pages work without it.
+
+| Attribute | What it does |
+|---|---|
+| `data-get="/url"`, `data-post="/url"` | When the element is clicked, loads the URL and puts the result into the page |
+| `data-target="#id"` | Puts the result into that element. On a form, it also sends the form in the background |
+| `data-swap="outer"` | Replaces the whole element, instead of only its content |
+| `data-boost` | Links inside this element load faster, because only the content of the page is replaced. They are also loaded early, when the mouse is over them |
+| `data-no-boost` | Turns `data-boost` off for part of the page |
+
+- **On the server,** `is_fragment(&headers)` tells you whether the script is asking for part of a page. The same function can then answer both kinds of requests.
+- **If a request fails,** the script raises a `rattle:error` event. If it was loading a page, the browser loads it in the normal way instead.
+- **Only this script can insert HTML into the page.** The browser blocks all others.
+
+`scripts/test_runtime.sh` tests the script. It needs Node 20 or newer.
+
+## Code that runs in the browser
+
+For anything that needs its own JavaScript, write a web component. The server puts it into the page with `page.island(name, &props, fallback)`, from the trait `web::Islands`. The component gets the props as JSON. Until its script runs, the browser shows the fallback.
+
+```js
+// assets/task-chart.js
+customElements.define("task-chart", class extends HTMLElement {
+  connectedCallback() {
+    const { open, done } = JSON.parse(this.dataset.props);
+    const meter = document.createElement("meter");
+    meter.max = open + done;
+    meter.value = done;
+    this.replaceChildren(meter);
+  }
+});
+```
+
+- Scripts must come from your own site, so copy other people's components into your assets folder.
+- Scripts cannot use `innerHTML`. Use `createElement`, `textContent` and `replaceChildren`.
+- Components also work when `rattle.js` adds them to the page later.
+
+## Apps that never panic
+
+Put `#![never_panics]` at the top of your app's main file, and copy `proofs/Lib.antt` from this repo into the app's `proofs` folder. Apps that were created with the script already have both.
+
+If something could panic, the build fails with "`task` has goals that its tactic doesn't prove", and names the line. These are the usual causes:
 
 | Cause | Use instead |
 |---|---|
@@ -103,21 +183,18 @@ Start the app's root file with `#![never_panics]`, and copy this repo's `proofs/
 | `unwrap`, `expect` | `?`, `unwrap_or`, `match`, `let else` |
 | `Mutex`, `thread::spawn`, `println!`, `eprintln!`, `Instant`, `HashMap` | `axum::Mutex`, `axum::spawn`, `axum::print`, `axum::log`, `axum::Moment`, `axum::Dict` |
 
-Loops, `push`, `clone`, `get`, `format!`, iterator adaptors such as `filter` and `count`, and calls to closures all prove without help.
+Most other code needs no changes, including loops, `push`, `clone`, `format!`, and iterators such as `filter` and `count`.
 
-Components are plain functions that write into a `&mut Html`, so a page renders into one buffer with no tree in between. Every page gets a strict CSP with Trusted Types, `nosniff`, `frame-ancestors 'none'`, a referrer policy, and COOP. A handler changes one with `with(page).header(name, value)`, and a site with `Site::headers`.
+## Features in other libraries
 
-`Assets` hashes each file with SHA-256 for its name, and gzips text formats once at level 9 when that saves at least a twentieth. Requests get `immutable` caching, `ETag` and `304`, and gzip when the client accepts it.
+Your app contains only the libraries that you add.
 
-## The browser runtime
-
-`rattle.js`, about 4 KB and 1.5 KB gzipped, is the only script a page needs, and pages work without it. It reads attributes, so a handler sends HTML and writes no JavaScript:
-
-| Attribute | Effect |
+| You need | Library |
 |---|---|
-| `data-get="/url"`, `data-post="/url"` | On click, fetch the URL and swap the HTML in. |
-| `data-target="#id"` | Swap into that element, not the one clicked. On a `<form>`, submit it with `fetch`. |
-| `data-swap="outer"` | Replace the target itself, not its content. |
-| `data-boost` | Same-site links inside follow with `fetch` and swap the body, keep history, and prefetch on hover. `data-no-boost` opts a part out. |
+| Signed-in users | [rattle-session](https://github.com/jtrefry/rattle-session) |
+| Sign-in with a fingerprint, a face scan or a security key | [rattle-passkey](https://github.com/jtrefry/rattle-passkey) |
+| Live messages | [rattle-websocket](https://github.com/jtrefry/rattle-websocket) |
+| A TypeScript client for your own routes | [rattle-typescript](https://github.com/jtrefry/rattle-typescript) |
+| A limit on how many requests someone can make | [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit) |
 
-Swaps run inside View Transitions where the browser has them. HTML goes in only through a Trusted Types policy named `rattle`, and the CSP allows no other, so no other script can write HTML into the page. Fetches send `X-Rattle: 1` for a fragment and `X-Rattle: page` for a page; `web::is_fragment(&headers)` lets one handler answer both. A failure raises a `rattle:error` event, and a failed page load falls back to a normal one.
+[All features](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md) are listed in rattle-framework.

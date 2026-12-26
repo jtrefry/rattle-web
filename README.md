@@ -10,29 +10,34 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jtrefry/rattle-web/actions/workflows/test.yml"><img src="https://github.com/jtrefry/rattle-web/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
-  <img src="https://img.shields.io/badge/never_panics-proved-12a071" alt="Never panics: proved">
-  <img src="https://img.shields.io/badge/status-research_preview-orange" alt="Status: research preview">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
-</p>
-
-<p align="center">
-  <a href="https://rattletrail.com"><b>Play the showcase</b></a> · <a href="#start-an-app">Start an app</a> · <a href="GUIDE.md">Build an app in 9 steps</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a>
+  <a href="#the-design">The design</a> · <a href="#a-complete-app">A complete app</a> · <a href="#start-your-own">Start your own</a> · <a href="GUIDE.md">Guide</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a> · <a href="https://rattletrail.com"><b>Play the showcase</b></a>
 </p>
 
 ---
 
-AI can write a web app in minutes. Then someone has to read all of it, looking for the one route that forgot to check who is asking, or the one line that takes the server down.
+## The design
 
-Rattle Web hands that part of the review to the compiler:
+Rattle Web is a framework for websites and web apps. Your server builds each page as HTML and sends it to the browser. You write one function for each page, and list all the routes in one table. Pages work without JavaScript, and you can add it where you need it.
 
-- **Forget to protect a route, and it does not build.** Each route needs a signed-in user or the word `public`.
-- **Write code that could panic, and it does not build.** One line, `#![never_panics]`, has the compiler *prove* that nothing in your app can panic, from `main` down. It is a proof, not a lint or a test.
-- **Forget to escape some text, and nothing happens.** Text is always escaped. There is nothing to remember.
+It is written in [Rattle](https://github.com/anthropics/rattle), Anthropic's research language. Rattle looks like Rust, and its compiler can prove things about your code.
 
-Your agent reads the error, fixes the line, and builds again. You review what the app does, not whether it has the usual holes.
+## Why it is built this way
 
-## A whole app
+AI can write a web app in minutes. Then someone has to read all of it to find the one route that does not check who is calling, or the one line that can crash the server. People miss those things.
+
+This framework lets the compiler and the framework itself take care of them:
+
+- **Every route needs a signed-in user,** unless you mark it `public`. If you forget, the app does not build.
+- **Your code cannot panic.** A panic is a crash caused by a coding mistake, such as an index that is out of range. With `#![never_panics]` at the top of your app, the compiler proves that this cannot happen, or it does not build the app.
+- **Text is always escaped.** A visitor cannot put their own HTML or scripts into your pages.
+
+When the build fails, your agent reads the error, fixes the code, and tries again. You can spend your review on what the app does.
+
+Building a JSON API for other programs? Use [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api). Both frameworks use the same small libraries, and one app can use both.
+
+## A complete app
+
+This app has one page, which greets the visitor by name.
 
 ```rust
 #![dialect(Rust)]
@@ -73,62 +78,48 @@ fn main() -> ExitCode {
 }
 ```
 
-This is a complete program, and CI builds it on every change. Ask for `/hello/<script>` and you get harmless text. The page already has a strict Content Security Policy, a request log, size limits, timeouts, and a clean shutdown, and none of its code can panic.
+CI builds this program on every change. If you open `/hello/<script>`, you see the text `<script>`, and no script runs. The page also has security headers, and the server has a log, size limits, timeouts and a clean shutdown.
 
-Take out the word `public`, and the build stops: `hello` has no signed-in user, so its arguments do not implement `StartsWithCaller`.
+If you remove the word `public`, the app no longer builds, because `hello` does not check who is calling. The error mentions `StartsWithCaller`.
 
-## Why build with this when AI writes the code
+## What the framework takes care of
 
-Coding agents are good at features and bad at remembering, every single time, the detail that was not in the prompt. So the details are not left to memory:
-
-| What is easy to forget | What happens here |
+| Easy to forget | What happens here |
 |---|---|
-| Checking who is asking | **Does not build**, unless the route says `public` |
-| An index out of range, an overflow, an `unwrap` | **Does not build** under `#![never_panics]` |
-| A route that an earlier route hides | **Does not build** |
-| Escaping what a user typed | Always escaped. Raw markup takes `Html::trusted`, which is easy to search for |
-| Forged posts from other sites | Refused with `403`, with no tokens to add |
-| Security headers | On every response: strict CSP, Trusted Types, `nosniff`, no framing |
-| Safe cookie flags | Sessions are signed, expire, and set `HttpOnly`, `Secure`, and `SameSite` |
-| Keeping the front end in step with the back end | A TypeScript client is made from your Rattle types, and checks every answer as it arrives |
+| Checking who is calling | The app does not build, unless the route is marked `public` |
+| Code that can crash, such as an index out of range | The app does not build |
+| A route that can never run, because an earlier one matches first | The app does not build |
+| Escaping what a user typed | It is always escaped, unless you call `Html::trusted` |
+| Blocking forms on other websites that submit to yours (CSRF) | They get `403`. You do not need to add tokens to your forms |
+| Security headers | They are on every page, including a strict Content Security Policy |
+| Safe cookies | Session cookies are signed, expire, and cannot be read by scripts |
+| Keeping the browser code up to date with the server | A TypeScript client can be generated from your routes |
 
-And it stays easy to work in, for an agent or for you:
+## What is included
 
-- **One way to do each thing.** Handlers are plain functions. All the routes are in one table, with their docs beside them.
-- **Errors an agent can act on.** The build names the function and the line. A request with a bad field gets `$.done: expected a bool`.
-- **A guide with checks.** Every step of [GUIDE.md](GUIDE.md) ends in a command that says whether it worked.
+- **Pages** that are sent all at once, or in parts so that the first part shows sooner
+- **Updates without reloading the page,** by adding attributes to your HTML. The script for this is about 1.5 KB, and pages work without it
+- **Forms, cookies and JSON,** checked against your types
+- **Interactive parts** for anything that needs its own JavaScript, as standard web components
+- **CSS, images and scripts,** compressed once and cached by the browser
 
-## What is in the box
+Everything else is a separate library, so your app contains only what it uses:
 
-- **Pages** rendered on the server into one buffer, or streamed a section at a time
-- **Updates without reloads** from HTML attributes, with a script of about 1.5 KB gzipped. Pages work without it, too
-- **Forms, cookies, and JSON routes**, checked against your types
-- **Islands**: web components for the parts that need real JavaScript, with integrity hashes
-- **Assets** with hashed names, gzip, `ETag`, and long caching, prepared once at the start
+| You need | Add |
+|---|---|
+| Signed-in users | [rattle-session](https://github.com/jtrefry/rattle-session) |
+| Sign-in with a fingerprint, a face scan or a security key | [rattle-passkey](https://github.com/jtrefry/rattle-passkey) |
+| Live updates | [rattle-websocket](https://github.com/jtrefry/rattle-websocket) |
+| A TypeScript client for your own routes | [rattle-typescript](https://github.com/jtrefry/rattle-typescript) |
+| A limit on how many requests someone can make | [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit) |
+| Saving data | [rattle-store](https://github.com/jtrefry/rattle-store) |
+| Email | [rattle-email](https://github.com/jtrefry/rattle-email) |
 
-And what you add when you need it, so that a site carries only what it uses:
+[All features](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md) are listed in rattle-framework.
 
-- **[Signed sessions](https://github.com/jtrefry/rattle-session)** that keep nothing on the server
-- **[Passkeys](https://github.com/jtrefry/rattle-passkey)**: sign in with a face, fingerprint, or PIN. No passwords to store
-- **[WebSockets](https://github.com/jtrefry/rattle-websocket)** with messages of your own types
-- **[A TypeScript client](https://github.com/jtrefry/rattle-typescript)** made from your routes, typed on both sides
-- **[Rate limits](https://github.com/jtrefry/rattle-rate-limit)** for each caller
+## Start your own
 
-## Seen in the wild: a multiplayer 3D game
-
-[![A hiker on a forest path at a coiled golden rattlesnake, with a red ring that shows how far it can bite.](https://raw.githubusercontent.com/jtrefry/rattle-trail/main/docs/images/trail.jpg)](https://rattletrail.com)
-
-**[Play it now](https://rattletrail.com)**, free in your browser. [Rattle Trail](https://github.com/jtrefry/rattle-trail) is the showcase for Rattle Web. It is built on this framework and its sister, [Rattle Tiny API](https://github.com/jtrefry/rattle-tiny-api), with AI writing the code. It has passkey accounts, a live world over WebSockets, and about 30 routes.
-
-- Both of its servers are proved never to panic, from `main` down.
-- The game server is one 2.9 MB program.
-- With 60 bots playing on the build machine, half of all moves showed up on their player's own screen within 0.4 ms, before any network time.
-
-When the proof was switched on for the whole game, 13 functions needed a change. The rest was ordinary code that already passed.
-
-## Start an app
-
-On x86-64 Linux, with `git`, `python3`, and [Bazelisk](https://github.com/bazelbuild/bazelisk) installed as `bazel`:
+You need x86-64 Linux, `git`, `python3`, and [Bazelisk](https://github.com/bazelbuild/bazelisk) installed as `bazel`. This creates a small site that already works, with tests:
 
 ```sh
 git clone https://github.com/jtrefry/rattle-framework
@@ -136,36 +127,13 @@ python3 rattle-framework/scripts/app.py new my-app --web
 cd my-app && bazel test //...
 ```
 
-That is a small site that works, with its tests and CI. [The guide](GUIDE.md) goes on from there, and [start an app](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md) says how to add sign-in, records and the rest.
+The first build takes 10 minutes or more, because it also checks the proofs of Rattle's own library. Later builds are much faster.
 
-## Work on Rattle Web itself
+Then follow [the guide](GUIDE.md), which builds a task list with sign-in step by step. [Start an app](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md) explains how to add libraries.
 
-The compiler and the libraries sit side by side in one folder:
+### Let an AI agent build it
 
-```sh
-mkdir rattle-dev && cd rattle-dev
-git clone https://github.com/anthropics/rattle
-git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
-for name in base html http json crypto axum gzip session typescript web; do git clone https://github.com/jtrefry/rattle-$name; done
-
-# A prebuilt compiler, so you need not bootstrap it
-mkdir -p rattle/rattle/build
-curl -fsSL -o rattle/rattle/build/rattle https://github.com/jtrefry/rattle-tiny-api/releases/download/rattle-3237c14/rattle
-echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle/rattle/build/rattle" | sha256sum -c
-chmod +x rattle/rattle/build/rattle
-```
-
-Then run the program above, and open <http://127.0.0.1:3000/hello/you>:
-
-```sh
-cd rattle-web && bazel run //:hello
-```
-
-The first build also checks the proofs of the standard library and every library here, which takes 10 minutes or more. Later builds reuse them.
-
-## Give it to your AI
-
-Paste this into Claude Code, Cursor, or any coding agent, on x86-64 Linux with `git`, `python3` and `bazel`:
+Give this to Claude Code, Cursor, or another coding agent on the same machine:
 
 ```text
 Build me [your idea] with Rattle Web, on this x86-64 Linux machine. First read
@@ -176,22 +144,58 @@ and never remove the check. Mark a route `public` only if a stranger should be
 able to call it, and list those routes for me at the end.
 ```
 
-## Read this before you ship
+## Run the example above
 
-- **Rattle is a research preview.** Anthropic says it is not security audited and should not be used in production. The same goes for this framework. Use it to learn, to prototype, and to see where this is going.
-- **What is proved:** memory safety, and that your code cannot panic. Escaping, sessions, and the rest are tested, not proved. Rattle's [threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) says what its proofs rest on.
-- **What nobody can check for you:** whether a signed-in user *should* see that record. The compiler makes sure you asked who they are. The rule is yours.
-- **Running out of memory** still ends the process, so run it under something that restarts it.
-- **No TLS.** Put a proxy such as Caddy in front. The server needs x86-64 Linux.
+Put the compiler and the libraries next to each other in one folder:
 
-## The family
+```sh
+mkdir rattle-dev && cd rattle-dev
+git clone https://github.com/anthropics/rattle
+git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
+for name in base html http json crypto axum gzip session typescript web; do git clone https://github.com/jtrefry/rattle-$name; done
 
-This framework is built from small libraries, each with one job, so that an app carries only what it uses. [rattle-framework](https://github.com/jtrefry/rattle-framework) has the goals, [every library](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md) and how they fit together, and [what you can use today](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md). The showcase is [Rattle Trail](https://github.com/jtrefry/rattle-trail), a multiplayer 3D game: [play it now](https://rattletrail.com).
+# Download the compiler, so that you do not have to build it
+mkdir -p rattle/rattle/build
+curl -fsSL -o rattle/rattle/build/rattle https://github.com/jtrefry/rattle-tiny-api/releases/download/rattle-3237c14/rattle
+echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle/rattle/build/rattle" | sha256sum -c
+chmod +x rattle/rattle/build/rattle
+```
 
-[Goals and progress](docs/goals.md): 10 of 10 done. To work on Rattle Web itself, start with [AGENTS.md](AGENTS.md), and test with `bazel test //...` and `scripts/test_runtime.sh`.
+Then run the example, and open <http://127.0.0.1:3000/hello/you>:
+
+```sh
+cd rattle-web && bazel run //:hello
+```
+
+## See it in a real game
+
+[![A hiker on a forest path at a coiled golden rattlesnake, with a red ring that shows how far it can bite.](https://raw.githubusercontent.com/jtrefry/rattle-trail/main/docs/images/trail.jpg)](https://rattletrail.com)
+
+**[Play Rattle Trail now](https://rattletrail.com)**, free in your browser. It is a multiplayer 3D game that was written by AI with this framework and [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api), and [its code](https://github.com/jtrefry/rattle-trail) is open.
+
+- Players sign in with passkeys and share a live world over WebSockets.
+- Both of its servers are proven never to panic. When we turned the proof on for the whole game, only 13 functions had to be changed.
+- The game server is a single program of 2.9 MB.
+- In a test with 60 automated players, half of all moves appeared on the player's own screen within 0.4 ms, not counting the network.
+
+## Before you use it in production
+
+- **Rattle is a research preview.** Anthropic says that it has not been security audited and should not be used in production. The same is true of this framework. Use it to learn and to build prototypes.
+- **Know what the proof covers.** The compiler proves that your code is memory safe and can never panic. It does not prove that the code does the right thing. Escaping and sessions, for example, are tested, not proven. [Rattle's threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) explains what the proofs assume.
+- **You decide who may see what.** The framework makes sure that you know who is calling. Whether that person may see a certain record is a rule that you have to write and review.
+- **There is no TLS.** Put a proxy such as Caddy in front of your app to get HTTPS.
+- **Running out of memory** still stops the program, so use something that restarts it.
+- **The server runs on x86-64 Linux only.**
+
+## More
+
+- [Guide](GUIDE.md): build a task list with sign-in
+- [Reference](docs/reference.md): everything in the framework
+- [rattle-framework](https://github.com/jtrefry/rattle-framework): [the goals](https://github.com/jtrefry/rattle-framework/blob/main/docs/goals.md), [how the libraries fit together](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md), and [every feature you can use today](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md)
+- [AGENTS.md](AGENTS.md): how to work on the framework itself. Run the tests with `bazel test //...` and `scripts/test_runtime.sh`
 
 The snake at the top is Auroraborn, one of the rare ones to be found in [Rattle Trail](https://github.com/jtrefry/rattle-trail).
 
-If the idea of a compiler that reviews your AI's work appeals to you, a star helps other people and their agents find it.
+If you like the idea of a compiler that checks your AI's work, a star helps other people find it.
 
-MIT License. An independent project, not affiliated with Anthropic.
+MIT License. See [LICENSE](LICENSE). An independent project, not affiliated with Anthropic.
