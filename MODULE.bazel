@@ -8,56 +8,56 @@ local_path_override(
     path = "../rattle/rattle",
 )
 
-bazel_dep(name = "rattle_framework_http")
+bazel_dep(name = "rattle_framework_http", version = "0.3.0")
 local_path_override(
     module_name = "rattle_framework_http",
     path = "../rattle-framework-http",
 )
 
-bazel_dep(name = "rattle_framework_json")
+bazel_dep(name = "rattle_framework_json", version = "0.3.0")
 local_path_override(
     module_name = "rattle_framework_json",
     path = "../rattle-framework-json",
 )
 
-bazel_dep(name = "rattle_framework_crypto")
+bazel_dep(name = "rattle_framework_crypto", version = "0.3.0")
 local_path_override(
     module_name = "rattle_framework_crypto",
     path = "../rattle-framework-crypto",
 )
 
-bazel_dep(name = "rattle_framework_axum")
+bazel_dep(name = "rattle_framework_axum", version = "0.3.0")
 local_path_override(
     module_name = "rattle_framework_axum",
     path = "../rattle-framework-axum",
 )
 
-bazel_dep(name = "rattle_framework_gzip")
+bazel_dep(name = "rattle_framework_gzip", version = "0.3.0")
 local_path_override(
     module_name = "rattle_framework_gzip",
     path = "../rattle-framework-gzip",
 )
 
-bazel_dep(name = "rattle_framework_base")
+bazel_dep(name = "rattle_framework_base", version = "0.3.0")
 local_path_override(
     module_name = "rattle_framework_base",
     path = "../rattle-framework-base",
 )
 
-bazel_dep(name = "rattle_framework_html")
+bazel_dep(name = "rattle_framework_html", version = "0.3.0")
 local_path_override(
     module_name = "rattle_framework_html",
     path = "../rattle-framework-html",
 )
 
 # Only the examples use these, so an app without them need not have them.
-bazel_dep(name = "rattle_framework_session", dev_dependency = True)
+bazel_dep(name = "rattle_framework_session", version = "0.3.0", dev_dependency = True)
 local_path_override(
     module_name = "rattle_framework_session",
     path = "../rattle-framework-session",
 )
 
-bazel_dep(name = "rattle_framework_typescript", dev_dependency = True)
+bazel_dep(name = "rattle_framework_typescript", version = "0.3.0", dev_dependency = True)
 local_path_override(
     module_name = "rattle_framework_typescript",
     path = "../rattle-framework-typescript",
