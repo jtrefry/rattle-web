@@ -50,14 +50,14 @@ local_path_override(
     path = "../rattle-html",
 )
 
-# Only the examples use these.
-bazel_dep(name = "rattle_session")
+# Only the examples use these, so an app without them need not have them.
+bazel_dep(name = "rattle_session", dev_dependency = True)
 local_path_override(
     module_name = "rattle_session",
     path = "../rattle-session",
 )
 
-bazel_dep(name = "rattle_typescript")
+bazel_dep(name = "rattle_typescript", dev_dependency = True)
 local_path_override(
     module_name = "rattle_typescript",
     path = "../rattle-typescript",
