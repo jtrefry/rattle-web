@@ -11,8 +11,8 @@
 //! content-hashed names, gzipped once at startup.
 //!
 //! Sign-in, WebSockets and the TypeScript client are separate libraries, so
-//! that a site contains only what it uses: `rattle-session`, `rattle-passkey`,
-//! `rattle-websocket` and `rattle-typescript`.
+//! that a site contains only what it uses: `rattle-framework-session`, `rattle-framework-passkey`,
+//! `rattle-framework-websocket` and `rattle-framework-typescript`.
 //!
 //! The whole library is proved not to panic.
 

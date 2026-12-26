@@ -22,13 +22,13 @@ Everything in the framework. If you are new here, start with the [README](../REA
 
 To run your own check before every request, put it in a list in front of the routes: `routes! { App, [rate_limit::limit] { ... } }`.
 
-The arguments and return values of the functions are described in [rattle-axum](https://github.com/jtrefry/rattle-axum#what-is-included).
+The arguments and return values of the functions are described in [rattle-framework-axum](https://github.com/jtrefry/rattle-framework-axum#what-is-included).
 
 ## Pages
 
 | Name | What it does |
 |---|---|
-| `Html` | Builds HTML with `element`, `element_text`, `text`, `number`, `void`, `append` and `doctype`. Everything is escaped. It comes from [rattle-html](https://github.com/jtrefry/rattle-html), which describes it in detail |
+| `Html` | Builds HTML with `element`, `element_text`, `text`, `number`, `void`, `append` and `doctype`. Everything is escaped. It comes from [rattle-framework-html](https://github.com/jtrefry/rattle-framework-html), which describes it in detail |
 | `Html::trusted` | Adds HTML **without escaping it**. Use it only for HTML that you wrote yourself |
 | `Page(html)` | Sends the HTML as a page |
 | `HtmlStream` | Sends a page in parts. Take it as an argument, send the top of the page right away, and then each slow part when it is ready |
@@ -99,7 +99,7 @@ web::routes! { App {
 } }
 ```
 
-`Sessions` comes from [rattle-session](https://github.com/jtrefry/rattle-session). Keep its key out of your source code. If you change the key, everyone is signed out.
+`Sessions` comes from [rattle-framework-session](https://github.com/jtrefry/rattle-framework-session). Keep its key out of your source code. If you change the key, everyone is signed out.
 
 ## Security headers
 
@@ -191,10 +191,10 @@ Your app contains only the libraries that you add.
 
 | You need | Library |
 |---|---|
-| Signed-in users | [rattle-session](https://github.com/jtrefry/rattle-session) |
-| Sign-in with a fingerprint, a face scan or a security key | [rattle-passkey](https://github.com/jtrefry/rattle-passkey) |
-| Live messages | [rattle-websocket](https://github.com/jtrefry/rattle-websocket) |
-| A TypeScript client for your own routes | [rattle-typescript](https://github.com/jtrefry/rattle-typescript) |
-| A limit on how many requests someone can make | [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit) |
+| Signed-in users | [rattle-framework-session](https://github.com/jtrefry/rattle-framework-session) |
+| Sign-in with a fingerprint, a face scan or a security key | [rattle-framework-passkey](https://github.com/jtrefry/rattle-framework-passkey) |
+| Live messages | [rattle-framework-websocket](https://github.com/jtrefry/rattle-framework-websocket) |
+| A TypeScript client for your own routes | [rattle-framework-typescript](https://github.com/jtrefry/rattle-framework-typescript) |
+| A limit on how many requests someone can make | [rattle-framework-rate-limit](https://github.com/jtrefry/rattle-framework-rate-limit) |
 
 [All features](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md) are listed in rattle-framework.

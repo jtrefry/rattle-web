@@ -6,7 +6,7 @@ The goals that all our repos share are in [rattle-framework](https://github.com/
 - [x] 2. Handlers that are proven never to panic
 - [x] 3. Pages that are sent in parts
 - [x] 4. Forms and cookies
-- [x] 5. Sessions, now in [rattle-session](https://github.com/jtrefry/rattle-session), and protection against requests from other websites
+- [x] 5. Sessions, now in [rattle-framework-session](https://github.com/jtrefry/rattle-framework-session), and protection against requests from other websites
 - [x] 6. Security headers on every page
 - [x] 7. CSS, images and scripts, compressed and cached
 - [x] 8. A small script that updates part of a page
