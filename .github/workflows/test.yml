@@ -49,7 +49,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-http
-          ref: 320dbf3c5b97d4c444aa5e3ed625ce5531d68ae9
+          ref: 532e6cb24c9c896d3c33467940581ec91c0a45de
           path: rattle-http
 
       - name: Check out rattle-json
@@ -70,7 +70,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-axum
-          ref: 24270591e7937bca6aa1aa77c9af5b569fe313ec
+          ref: 948eda8f075dd318a7584457993080688c2b0d62
           path: rattle-axum
 
       - name: Check out rattle-gzip
@@ -84,14 +84,14 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-session
-          ref: 3ba051e84d8dd27e7bcaa68a3b9ec3d9743b921d
+          ref: 0c10d2aca0d3f93b00b7e36591423f2ad4bf84f8
           path: rattle-session
 
       - name: Check out rattle-typescript
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-typescript
-          ref: 932a39753a845c78041b0cd3fcb6b40a1306363c
+          ref: 3225c252bd0bcbddd53a0348514dca9dda86b524
           path: rattle-typescript
 
       - name: Install Bazelisk
