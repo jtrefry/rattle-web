@@ -67,10 +67,10 @@ pub fn guard<A: Site>(app: &A, call: &mut Call) -> Option<Response> {
 #[macro_export]
 macro_rules! routes {
     ($state:ty { $($routes:tt)* }) => {
-        $crate::axum::service! { $state, signed_in, [$crate::guard], { $($routes)* } }
+        $crate::axum::routes! { $state, [$crate::guard] { $($routes)* } }
     };
     ($state:ty, [$($before:path),* $(,)?] { $($routes:tt)* }) => {
-        $crate::axum::service! { $state, signed_in, [$crate::guard, $($before),*], { $($routes)* } }
+        $crate::axum::routes! { $state, [$crate::guard, $($before),*] { $($routes)* } }
     };
 }
 
