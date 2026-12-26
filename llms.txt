@@ -2,11 +2,22 @@
 
 > A web framework for Rattle, Anthropic's verified Rust-like language, designed for AI coding agents. Server-rendered pages, forms, and JSON routes, with sessions, passkeys, WebSockets, and a generated TypeScript client in libraries that you add. A route without a sign-in check, or code that could panic, does not build.
 
-Use Rattle Web for websites and web apps. For a JSON API with API keys and a store, use Rattle Tiny API: https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/llms.txt
+Use Rattle Web for websites and web apps. For a JSON API with API keys, use Rattle Tiny API: https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/llms.txt
+
+## Start an app
+
+On x86-64 Linux, with git, python3, and Bazelisk installed as `bazel`:
+
+```
+git clone https://github.com/jtrefry/rattle-framework
+python3 rattle-framework/scripts/app.py new my-app --web
+```
+
+Then read `my-app/AGENTS.md`. Add a library with `python3 libs/rattle-framework/scripts/app.py add NAME` in the app's folder, never by hand.
 
 ## Rules
 
-- Start the root file with `#![dialect(Rust)]` and `#![never_panics]`, and copy `proofs/Lib.antt` into the app's `proofs` folder. Never remove `#![never_panics]` or add `proved = False` to get past an error.
+- Start the root file with `#![dialect(Rust)]` and `#![never_panics]`, as the script does. Never remove `#![never_panics]` or add `proved = False` to get past an error.
 - "`f` has goals that its tactic doesn't prove" means that `f` could panic at the line named. Use `get(i)` for `items[i]`, `saturating_add` or `checked_sub` for `+` and `-`, `checked_div` for `/`, and `?`, `unwrap_or`, or `let else` for `unwrap`.
 - Use `axum::Mutex`, `axum::Watched`, `axum::spawn`, `axum::print`, `axum::log`, `axum::Moment`, `axum::unix_time`, `axum::pause`, `axum::Dict`, `axum::argument`, and `axum::random_bytes` in place of the standard ones, which may panic.
 - "doesn't implement `StartsWithCaller`" means that a route is not `public` and its handler's first argument does not sign the caller in.

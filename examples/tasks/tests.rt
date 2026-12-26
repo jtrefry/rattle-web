@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+
+//! What a browser would get, with no network.
+
+use std::sync::Arc;
+
+use axum::http::{HeaderMap, Method, Request, Response, Uri, Version};
+use axum::Mutex;
+use session::Sessions;
+use web::{Assets, Html};
+
+use crate::App;
+
+fn app() -> App {
+    App {
+        tasks: Arc::new(Mutex::new(Vec::new())),
+        sessions: Sessions::new(&[7; 32]).unwrap().cookie_name("tasks"),
+        assets: Arc::new(Assets::new("/assets")),
+        head: Html::new(),
+    }
+}
+
+fn send(app: &App, method: Method, path: &str, headers: &[(&str, &str)], form: &str) -> Response {
+    let mut all = HeaderMap::new();
+    all.insert("Content-Type", "application/x-www-form-urlencoded");
+    for (name, value) in headers {
+        all.insert(*name, *value);
+    }
+    axum::call(app, &Request::new(method, Uri::parse(path).unwrap(), Version::Http11, all, form.as_bytes().to_vec()))
+}
+
+fn page(app: &App, headers: &[(&str, &str)]) -> String {
+    let response = send(app, Method::Get, "/", headers, "");
+    assert_eq!(response.status().as_u16(), 200);
+    String::from_utf8(response.body().to_vec()).unwrap()
+}
+
+#[test]
+fn a_task_is_added_and_escaped() {
+    let app = app();
+    assert_eq!(send(&app, Method::Post, "/tasks", &[], "title=%3Cb%3E+milk").status().as_u16(), 303);
+    assert!(page(&app, &[]).contains("&lt;b&gt; milk"));
+    for (form, status) in [("title=+", 400), ("title=a&title=b", 422), ("", 422)] {
+        assert_eq!(send(&app, Method::Post, "/tasks", &[], form).status().as_u16(), status, "{form}");
+    }
+    assert_eq!(app.tasks.lock().len(), 1);
+}
+
+#[test]
+fn another_site_cannot_add_one() {
+    let app = app();
+    assert_eq!(send(&app, Method::Post, "/tasks", &[("Origin", "https://evil.test")], "title=x").status().as_u16(), 403);
+    assert!(app.tasks.lock().is_empty());
+}
+
+#[test]
+fn a_task_is_finished_and_opened_again() {
+    let app = app();
+    send(&app, Method::Post, "/tasks", &[], "title=milk");
+    for done in [true, false] {
+        assert_eq!(send(&app, Method::Post, "/tasks/0/toggle", &[], "").status().as_u16(), 303);
+        assert_eq!(app.tasks.lock()[0].done, done);
+    }
+}
+
+#[test]
+fn the_page_knows_who_signed_in() {
+    let app = app();
+    let answer = send(&app, Method::Post, "/sign-in", &[], "name=Ana");
+    let cookie = answer.headers().get("Set-Cookie").unwrap().to_string();
+    let cookie = cookie.split(';').next().unwrap();
+    assert!(page(&app, &[("Cookie", cookie)]).contains("Ana"));
+    assert!(!page(&app, &[("Cookie", &format!("{cookie}x"))]).contains("Ana"));
+    assert!(!page(&app, &[]).contains("Ana"));
+}

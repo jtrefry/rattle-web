@@ -64,10 +64,22 @@ rattle_binary(
     name = "tasks",
     const_eval = True,
     root = "examples/tasks/main.rt",
-    srcs = ["examples/tasks/main.rt"],
+    srcs = [
+        "examples/tasks/main.rt",
+        "examples/tasks/tests.rt",
+    ],
+    unproved_tests = ["tests"],
     deps = DEPS + [
         ":web",
         "@rattle_json//:json",
         "@rattle_session//:session",
     ],
+)
+
+rattle_test(
+    name = "tasks_test",
+    const_eval = True,
+    size = "small",
+    crate = ":tasks",
+    proved = False,
 )
