@@ -5,15 +5,25 @@
 use axum::http::{Response, StatusCode};
 use axum::json::Types;
 use axum::{IntoResponse, Operation};
+use html::Html;
 
-use crate::html::Html;
+/// A page as an answer: `200 OK` with `Content-Type: text/html;
+/// charset=utf-8`. The markup moves into the response without a copy.
+/// [`routes!`](crate::routes) adds the security headers.
+///
+/// ```rust
+/// fn home() -> Page {
+///     let mut page = Html::new();
+///     page.element_text("h1", &[], "Hello");
+///     Page(page)
+/// }
+/// ```
+#[derive(Clone, Debug)]
+pub struct Page(pub Html);
 
-/// `200 OK` with `Content-Type: text/html; charset=utf-8`. The markup moves
-/// into the response without a copy. [`routes!`](crate::routes) adds the
-/// security headers.
-impl IntoResponse for Html {
+impl IntoResponse for Page {
     fn into_response(self) -> Response {
-        let mut response = Response::new(StatusCode::OK, self.into_string());
+        let mut response = Response::new(StatusCode::OK, self.0.into_string());
         response.set_header("Content-Type", "text/html; charset=utf-8");
         response
     }
@@ -52,7 +62,7 @@ mod tests {
     fn html_becomes_a_page() {
         let mut page = Html::new();
         page.element_text("h1", &[], "Hi");
-        let response = (StatusCode::CREATED, page).into_response();
+        let response = (StatusCode::CREATED, Page(page)).into_response();
         assert_eq!(response.status(), StatusCode::CREATED);
         assert_eq!(response.headers().get("content-type"), Some("text/html; charset=utf-8"));
         assert_eq!(response.body(), b"<h1>Hi</h1>");

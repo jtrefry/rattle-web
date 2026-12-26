@@ -4,19 +4,27 @@ What the library offers. [GUIDE.md](../GUIDE.md) builds an app with it, step by 
 
 ## Public API
 
-- `routes!`: the table of routes. It refuses cross-site posts, sends the security headers with every response, and does not build with a route that neither starts with `SignedIn` nor says `public`. The app's state implements `Site`, whose `headers` changes some of the headers.
-- `Html`, with `text`, `number`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` attributes are left out.
-- `IntoResponse` for `Html`, with `text/html`.
+- `routes!`: the table of routes. It refuses cross-site posts, sends the security headers with every response, and does not build with a route that neither starts with a `Caller`, such as `SignedIn`, nor says `public`. Checks of your own go before the routes, as in `routes! { App, [rate_limit::limit] { ... } }`. The app's state implements `Site`, whose `headers` changes some of the headers.
+- `Html`, with `text`, `number`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` and `srcdoc` attributes are left out. Escaping does not make `script` and `style` safe, so put nothing from a request there. `Html` is in [rattle-html](https://github.com/jtrefry/rattle-html), so an email can use it too.
+- `Page(html)`: a page as an answer, with `text/html`.
 - `HtmlStream`, the extractor for a page sent section by section.
 - `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
 - `Assets`, with `new`, `load_dir`, `load_live`, `add`, `path`, `get`, `respond`, and `respond_plain`. `load_live` is for a developer's machine: files are read again for each request, and `path` gives plain names.
-- `Sessions`, with `new`, `start`, `read`, `end`, `cookie_name`, and `lifetime`. `start` and `end` give a cookie to add to the reply.
-- `Passkeys`, with `new`, `issue`, `register`, `verify`, `redeem`, and `site`: sign-in with a face, fingerprint, or device PIN, and no password or email.
-- `SignedIn`, the extractor for the caller's account, from the `Accounts` trait on the app's state.
-- `typescript::<App>()`: a TypeScript client made from the routes' own types. It has a type for each JSON type, `api("PUT /me/username", {username})`, whose last argument holds the values for the path and the query, and `connect("/ws", hear)`, and it checks every answer and message as it arrives.
 - `redirect(path)`: `303 See Other` to a path on this site only.
-- `Assets::script(name)`: a module script tag with Subresource Integrity. `Html::island(tag, &props, body)`: a Web Component with JSON props and a fallback.
+- `Assets::script(name)`: a module script tag with Subresource Integrity. `html.island(tag, &props, body)`, from the trait `web::Islands`: a Web Component with JSON props and a fallback.
 - `Assets::add_runtime` adds `rattle.js`; `is_fragment(&headers)` tells a fragment request from a page.
+
+### In libraries of their own
+
+A site adds these when it needs them, so that it carries only what it uses.
+
+| For | Library |
+|---|---|
+| Who is signed in: `Sessions`, `SignedIn`, `Accounts` | [rattle-session](https://github.com/jtrefry/rattle-session) |
+| Sign-in with a face, a fingerprint, or a PIN | [rattle-passkey](https://github.com/jtrefry/rattle-passkey) |
+| Live messages | [rattle-websocket](https://github.com/jtrefry/rattle-websocket) |
+| A typed client for code in the browser | [rattle-typescript](https://github.com/jtrefry/rattle-typescript) |
+| A limit on how often somebody may call | [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit) |
 
 ### Forms and sessions
 
@@ -35,7 +43,7 @@ fn login(State(app): State<App>, Form(login): Form<Login>) -> Result<With<Respon
     Ok(with(redirect("/")).cookie(app.sessions.start(&user.id)))
 }
 
-fn home(State(app): State<App>, cookies: Cookies) -> Html {
+fn home(State(app): State<App>, cookies: Cookies) -> Page {
     let user = app.sessions.read(&cookies);
     // ...
 }
@@ -46,29 +54,7 @@ web::routes! { App {
 } }
 ```
 
-A session holds one short value, such as a user id, signed with a key of at least 32 bytes. The server stores nothing. A changed, foreign, or expired cookie reads as no session. Keep the key out of the source, and change it to end every session at once.
-
-### Passkeys
-
-```rust
-let passkeys = Passkeys::new("https://example.com", &key)?;
-
-// Add one. The browser passes the challenge to navigator.credentials.create.
-let challenge = passkeys.issue(&format!("create:{user}"))?;
-let passkey = passkeys.register(&format!("create:{user}"), &client_data, &authenticator_data)?;
-
-// Sign in. Look the passkey up by the id the browser sends, then check it.
-let challenge = passkeys.issue("sign-in")?;
-passkeys.verify("sign-in", &stored.public_key, &client_data, &authenticator_data, &signature)?;
-Ok(with(redirect("/")).cookie(app.sessions.start(&stored.user)))
-```
-
-The app stores each `Passkey`: an id, a public key, and whether it is backed up. None is a secret. A challenge works once, for one purpose, for five minutes, and is signed, so the server keeps nothing until an answer passes. The used ones are remembered in this process, so run one process for each site, or send a sign-in's two requests to the same one.
-
-- Ask the browser for `alg: -7` (ES256), `userVerification: "required"`, `residentKey: "required"`, and `attestation: "none"`. Send the parts in base64url, with `response.getAuthenticatorData()` for a new passkey.
-- Passkeys belong to the host for good. Choose the domain first.
-- `backed_up` is false for a passkey that lives on one device. Ask for a second one, or losing the device loses the account.
-- `issue` and `redeem` also make a one-time pass. Ask for a passkey again before a change to the account's passkeys, since a stolen session cookie should not be enough.
+`Sessions` is from [rattle-session](https://github.com/jtrefry/rattle-session). Keep its key out of the source, and change it to end every session at once.
 
 ```rust
 fn task_row(page: &mut Html, task: &Task) {
@@ -77,7 +63,7 @@ fn task_row(page: &mut Html, task: &Task) {
     });
 }
 
-fn tasks(State(app): State<App>) -> Html {
+fn tasks(State(app): State<App>) -> Page {
     let mut page = Html::new();
     page.doctype().element("html", &[("lang", "en")], |html| {
         html.element("head", &[], |head| {
@@ -89,7 +75,7 @@ fn tasks(State(app): State<App>) -> Html {
             }
         });
     });
-    page
+    Page(page)
 }
 
 fn asset(State(app): State<App>, Path(file): Path<String>, headers: HeaderMap) -> Response {

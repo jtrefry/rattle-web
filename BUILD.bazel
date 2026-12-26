@@ -5,8 +5,10 @@ load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test
 DEPS = [
     "@rattle//library/std",
     "@rattle_axum//:axum",
+    "@rattle_base//:base",
     "@rattle_crypto//:crypto",
     "@rattle_gzip//:gzip",
+    "@rattle_html//:html",
     "@rattle_http//:http",
 ]
 
@@ -17,15 +19,10 @@ rattle_library(
     unproved_tests = [
         "assets-tests",
         "headers-tests",
-        "html-tests",
         "island-tests",
-        "passkey-tests",
         "response-tests",
         "runtime-tests",
-        "session-tests",
-        "signed_in-tests",
         "stream-tests",
-        "typescript-tests",
     ],
     deps = DEPS,
 )
@@ -57,6 +54,8 @@ rattle_binary(
     deps = DEPS + [
         ":web",
         "@rattle_json//:json",
+        "@rattle_session//:session",
+        "@rattle_typescript//:typescript",
     ],
 )
 
@@ -69,5 +68,6 @@ rattle_binary(
     deps = DEPS + [
         ":web",
         "@rattle_json//:json",
+        "@rattle_session//:session",
     ],
 )

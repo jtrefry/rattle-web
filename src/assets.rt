@@ -13,8 +13,8 @@ use std::path::{Path as FilePath, PathBuf};
 use axum::http::{HeaderMap, Response, StatusCode};
 use axum::json::Types;
 use axum::{IntoResponse, Operation};
-
-use crate::html::Html;
+use base::base64;
+use html::Html;
 
 /// One file, ready to serve.
 #[derive(Clone, Debug)]
@@ -123,7 +123,7 @@ impl Assets {
         } else {
             None
         };
-        let integrity = format!("sha256-{}", crate::island::base64(&digest));
+        let integrity = format!("sha256-{}", base64::encode(&digest));
         let asset = Asset { name: name.to_string(), file, content_type, etag: format!("\"{hash}\""), integrity, body, gzip };
         let at = self.files.partition_point(|other| other.file < asset.file);
         self.files.insert(at, asset);

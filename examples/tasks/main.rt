@@ -18,7 +18,8 @@ use std::sync::Arc;
 use axum::http::{HeaderMap, Response};
 use axum::{with, Cookies, Form, FromForm, HttpError, IntoResponse, Mutex, Path, ServeConfig, State, With};
 use json::ToJson;
-use web::{is_fragment, redirect, Assets, Html, Sessions, Site};
+use session::Sessions;
+use web::{is_fragment, redirect, Assets, Html, Islands, Page, Site};
 
 #[derive(Clone)]
 struct Task {
@@ -95,7 +96,7 @@ fn task_list(tasks: &[Task]) -> Html {
     out
 }
 
-fn home(State(app): State<App>, cookies: Cookies) -> Html {
+fn home(State(app): State<App>, cookies: Cookies) -> Page {
     let name = app.sessions.read(&cookies);
     let mut page = Html::new();
     page.doctype().element("html", &[("lang", "en")], |html| {
@@ -127,13 +128,13 @@ fn home(State(app): State<App>, cookies: Cookies) -> Html {
             body.append(&task_list(&app.tasks.lock()));
         });
     });
-    page
+    Page(page)
 }
 
 /// After a change: the list for the runtime, or a redirect for a plain form.
 fn changed(app: &App, headers: &HeaderMap) -> Response {
     if is_fragment(headers) {
-        task_list(&app.tasks.lock()).into_response()
+        Page(task_list(&app.tasks.lock())).into_response()
     } else {
         redirect("/")
     }

@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 
 use axum::{Path, ServeConfig};
-use web::{Html, Site};
+use web::{Html, Page, Site};
 
 #[derive(Clone)]
 struct App {}
@@ -21,7 +21,7 @@ web::routes! { App {
     GET "/hello/{name}" public => hello,
 } }
 
-fn hello(Path(name): Path<String>) -> Html {
+fn hello(Path(name): Path<String>) -> Page {
     let mut page = Html::new();
     page.doctype().element("html", &[("lang", "en")], |html| {
         html.element("head", &[], |head| {
@@ -31,7 +31,7 @@ fn hello(Path(name): Path<String>) -> Html {
             body.element_text("h1", &[], &format!("Hello, {name}!"));
         });
     });
-    page
+    Page(page)
 }
 
 fn main() -> ExitCode {

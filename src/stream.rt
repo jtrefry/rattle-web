@@ -5,8 +5,7 @@
 use axum::http::{Response, StatusCode};
 use axum::json::Types;
 use axum::{Answered, Call, FromRequest, HttpError, Operation, Parts, Stream};
-
-use crate::html::Html;
+use html::Html;
 
 /// Extractor for a page whose sections are sent as each is ready.
 ///

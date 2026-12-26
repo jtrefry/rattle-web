@@ -35,7 +35,7 @@ Send the head and page shell at once, then each slow section as it is ready, fro
 
 ## 5. Sessions and CSRF
 
-Signed session cookies from `rattle-crypto`'s HMAC, with `HttpOnly`, `Secure`, and `SameSite=Lax`, and an expiry inside the signed value. `web::routes!` refuses cross-site requests that change state, from the `Sec-Fetch-Site` and `Origin` headers, so forms need no hidden tokens.
+These are now in [rattle-session](https://github.com/jtrefry/rattle-session). Signed session cookies from `rattle-crypto`'s HMAC, with `HttpOnly`, `Secure`, and `SameSite=Lax`, and an expiry inside the signed value. `web::routes!` refuses cross-site requests that change state, from the `Sec-Fetch-Site` and `Origin` headers, so forms need no hidden tokens.
 
 ## 6. Security headers by default
 
