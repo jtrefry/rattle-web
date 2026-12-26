@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use axum::{with, Cookies, HttpError, Json, Mutex, ServeConfig, State, With};
 use json::{FromJson, Schema, ToJson};
-use web::{Accounts, Sessions, SignedIn, Site};
+use session::{Accounts, Sessions, SignedIn};
+use web::Site;
 
 #[derive(Clone)]
 struct App {
@@ -61,8 +62,8 @@ fn health() -> &'static str {
     "ok"
 }
 
-/// Anybody may take any name here. A real app checks a passkey: see
-/// `web::Passkeys`.
+/// Anybody may take any name here. A real app checks a passkey, with
+/// `rattle-passkey`.
 fn sign_in(State(app): State<App>, Json(who): Json<Name>) -> Result<With<Json<Name>>, HttpError> {
     if who.name.is_empty() || who.name.len() > 40 {
         return Err(HttpError::bad_request("A name has 1 to 40 letters."));
@@ -95,7 +96,7 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     if axum::argument(1).as_deref() == Some("typescript") {
-        axum::print(&web::typescript::<App>());
+        axum::print(&typescript::typescript(&axum::api::<App>()));
         return Ok(());
     }
     // A real app keeps its key, or every restart signs everybody out.

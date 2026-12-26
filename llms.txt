@@ -1,6 +1,6 @@
 # Rattle Web
 
-> A web framework for Rattle, Anthropic's verified Rust-like language, designed for AI coding agents. Server-rendered pages, sessions, passkeys, JSON routes, WebSockets, and a generated TypeScript client. A route without a sign-in check, or code that could panic, does not build.
+> A web framework for Rattle, Anthropic's verified Rust-like language, designed for AI coding agents. Server-rendered pages, forms, and JSON routes, with sessions, passkeys, WebSockets, and a generated TypeScript client in libraries that you add. A route without a sign-in check, or code that could panic, does not build.
 
 Use Rattle Web for websites and web apps. For a JSON API with API keys and a store, use Rattle Tiny API: https://raw.githubusercontent.com/jtrefry/rattle-tiny-api/main/llms.txt
 
@@ -14,7 +14,7 @@ Use Rattle Web for websites and web apps. For a JSON API with API keys and a sto
 - Set `const_eval = True` on every Bazel target that uses `routes!`.
 - Rattle is a research preview, for x86-64 Linux, with no TLS. Say so to the user before they deploy anything.
 - A handler that shows a page returns `Page(html)`. `Html` alone is a part of a page, and no answer. `html.island(...)` needs `use web::Islands`.
-- Handlers are plain functions of extractors. The routes are one `web::routes!` table. Take the caller from `SignedIn`, which must be the first argument, and never from the body or the path.
+- Handlers are plain functions of extractors. The routes are one `web::routes!` table. Take the caller from `SignedIn` of rattle-session, which must be the first argument, and never from the body or the path.
 - Write `public` on a route only when strangers may call it.
 - Never call `Html::trusted` on anything a user can influence. A change of state is a POST, PUT, or DELETE, never a GET.
 
@@ -22,7 +22,7 @@ Use Rattle Web for websites and web apps. For a JSON API with API keys and a sto
 
 - [What the whole family can do](https://raw.githubusercontent.com/jtrefry/rattle-framework/main/docs/features.md): look here before you write something yourself
 - [Guide](https://raw.githubusercontent.com/jtrefry/rattle-web/main/GUIDE.md): build a task list with sign-in, in steps that each end in a check. Start here.
-- [Reference](https://raw.githubusercontent.com/jtrefry/rattle-web/main/docs/reference.md): the public API, forms, sessions, passkeys, and the browser runtime
+- [Reference](https://raw.githubusercontent.com/jtrefry/rattle-web/main/docs/reference.md): the public API, forms, the browser runtime, and which library to add for what
 - [README](https://raw.githubusercontent.com/jtrefry/rattle-web/main/README.md): what it is, setup, and limits
 
 ## Examples
@@ -33,5 +33,10 @@ Use Rattle Web for websites and web apps. For a JSON API with API keys and a sto
 
 ## Optional
 
-- [rattle-axum](https://raw.githubusercontent.com/jtrefry/rattle-axum/main/README.md): extractors, WebSockets, streams, and the server
+- [rattle-axum](https://raw.githubusercontent.com/jtrefry/rattle-axum/main/README.md): extractors, streams, and the server
+- [rattle-session](https://raw.githubusercontent.com/jtrefry/rattle-session/main/README.md): who is signed in
+- [rattle-passkey](https://raw.githubusercontent.com/jtrefry/rattle-passkey/main/README.md): sign-in with a face, a fingerprint, or a PIN
+- [rattle-websocket](https://raw.githubusercontent.com/jtrefry/rattle-websocket/main/README.md): live messages
+- [rattle-typescript](https://raw.githubusercontent.com/jtrefry/rattle-typescript/main/README.md): a typed client for the browser
+- [rattle-rate-limit](https://raw.githubusercontent.com/jtrefry/rattle-rate-limit/main/README.md): a limit on how often somebody may call
 - [Rattle Trail](https://github.com/jtrefry/rattle-trail): a multiplayer game built on Rattle Web

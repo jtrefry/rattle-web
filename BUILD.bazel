@@ -20,13 +20,9 @@ rattle_library(
         "assets-tests",
         "headers-tests",
         "island-tests",
-        "passkey-tests",
         "response-tests",
         "runtime-tests",
-        "session-tests",
-        "signed_in-tests",
         "stream-tests",
-        "typescript-tests",
     ],
     deps = DEPS,
 )
@@ -58,6 +54,8 @@ rattle_binary(
     deps = DEPS + [
         ":web",
         "@rattle_json//:json",
+        "@rattle_session//:session",
+        "@rattle_typescript//:typescript",
     ],
 )
 
@@ -70,5 +68,6 @@ rattle_binary(
     deps = DEPS + [
         ":web",
         "@rattle_json//:json",
+        "@rattle_session//:session",
     ],
 )

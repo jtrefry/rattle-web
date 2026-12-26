@@ -80,6 +80,20 @@ jobs:
           ref: 85184377514604af4c18eac4691dfe24b5ca5fae
           path: rattle-gzip
 
+      - name: Check out rattle-session
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-session
+          ref: 0000000000000000000000000000000000000000
+          path: rattle-session
+
+      - name: Check out rattle-typescript
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: jtrefry/rattle-typescript
+          ref: 0000000000000000000000000000000000000000
+          path: rattle-typescript
+
       - name: Install Bazelisk
         env:
           BAZELISK_SHA256: fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4
@@ -105,7 +119,7 @@ jobs:
         run: |
           mkdir -p "$HOME/layout"
           mv rattle-src "$HOME/layout/rattle"
-          mv rattle-base rattle-html "$HOME/layout/"
+          mv rattle-base rattle-html rattle-session rattle-typescript "$HOME/layout/"
           mv rattle-http "$HOME/layout/rattle-http"
           mv rattle-json "$HOME/layout/rattle-json"
           mv rattle-crypto "$HOME/layout/rattle-crypto"
@@ -119,6 +133,8 @@ jobs:
           text = text.replace("../rattle/rattle", str(Path.home() / "layout/rattle/rattle"))
           text = text.replace("../rattle-base", str(Path.home() / "layout/rattle-base"))
           text = text.replace("../rattle-html", str(Path.home() / "layout/rattle-html"))
+          text = text.replace("../rattle-session", str(Path.home() / "layout/rattle-session"))
+          text = text.replace("../rattle-typescript", str(Path.home() / "layout/rattle-typescript"))
           text = text.replace("../rattle-http", str(Path.home() / "layout/rattle-http"))
           text = text.replace("../rattle-json", str(Path.home() / "layout/rattle-json"))
           text = text.replace("../rattle-crypto", str(Path.home() / "layout/rattle-crypto"))
@@ -140,6 +156,3 @@ jobs:
 
       - name: Test the browser runtime
         run: scripts/test_runtime.sh
-
-      - name: Test the TypeScript client
-        run: scripts/test_client.sh

@@ -49,3 +49,16 @@ local_path_override(
     module_name = "rattle_html",
     path = "../rattle-html",
 )
+
+# Only the examples use these.
+bazel_dep(name = "rattle_session")
+local_path_override(
+    module_name = "rattle_session",
+    path = "../rattle-session",
+)
+
+bazel_dep(name = "rattle_typescript")
+local_path_override(
+    module_name = "rattle_typescript",
+    path = "../rattle-typescript",
+)

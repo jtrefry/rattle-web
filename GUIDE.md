@@ -10,11 +10,14 @@ Rattle builds on x86-64 Linux. Clone the compiler and the libraries side by side
 
 ```
 rattle/            the compiler, built as its README says
+rattle-base/
+rattle-html/
 rattle-http/
 rattle-json/
 rattle-crypto/
-rattle-axum/
 rattle-gzip/
+rattle-axum/
+rattle-session/    signed session cookies, from step 6
 rattle-web/
 my-app/            your app
 ```
@@ -36,6 +39,7 @@ rattle_binary(
         "@rattle_axum//:axum",
         "@rattle_http//:http",
         "@rattle_json//:json",
+        "@rattle_session//:session",
         "@rattle_web//:web",
     ],
 )
@@ -224,10 +228,10 @@ Check: adding and toggling no longer reload the page, and they still work with J
 
 ## 6. Sign-in with sessions
 
-A session holds one short value, such as a user name or id, in a signed cookie. The server stores nothing.
+A session holds one short value, such as a user name or id, in a signed cookie. The server stores nothing. Sessions are a library of their own, [rattle-session](https://github.com/jtrefry/rattle-session), so a site without sign-in does not carry them.
 
 ```rust
-use web::Sessions;
+use session::Sessions;
 use axum::{with, Cookies, With};
 
 // In main: the key is at least 32 secret bytes, from the environment.
@@ -297,7 +301,7 @@ An app with a lot of code in the browser, such as a game or an editor, talks JSO
 ```rust
 use axum::{Cookies, HttpError, Json, State};
 use json::{FromJson, Schema, ToJson};
-use web::{Accounts, SignedIn};
+use session::{Accounts, SignedIn};
 
 impl Accounts for App {
     type Account = String;
@@ -337,11 +341,11 @@ web::routes! { App {
 
 A route that does not say `public` needs a handler that starts with `SignedIn`, or the build fails: its arguments don't implement `StartsWithCaller`.
 
-**Print the client, and commit it.** In `main`, before the server listens:
+**Print the client, and commit it.** [rattle-typescript](https://github.com/jtrefry/rattle-typescript) writes it. Add it as you added `rattle-session`. In `main`, before the server listens:
 
 ```rust
 if axum::argument(1).as_deref() == Some("typescript") {
-    axum::print(&web::typescript::<App>());
+    axum::print(&typescript::typescript(&axum::api::<App>()));
     return Ok(());
 }
 ```
@@ -358,7 +362,7 @@ Values for the path and the query of a route go last, as its `Path` and `Query` 
 
 The compiler checks the route, its values, the body, and how the answer is used. The browser checks each answer when it arrives. A refusal is thrown as an `ApiError` with the server's own message, ready to show.
 
-**Live messages** work the same way. A handler that takes `WebSocketUpgrade<ToServer, ToBrowser>`, where both are enums that derive `Schema`, has them checked on both sides. Call `connect("/ws", hear)` in the browser.
+**Live messages** work the same way, with [rattle-websocket](https://github.com/jtrefry/rattle-websocket). A handler that takes `WebSocketUpgrade<ToServer, ToBrowser>`, where both are enums that derive `Schema`, has them checked on both sides. Call `connect("/ws", hear)` in the browser.
 
 Check: write the client again in CI and run `git diff --exit-code src/api.ts`, then `tsc` with `strict`. A change to one side only now fails the build.
 
@@ -374,6 +378,7 @@ Check: write the client again in CI and run `git diff --exit-code src/api.ts`, t
 - Keep `#![never_panics]`. If a function will not prove, use the [fix table](docs/reference.md#apps-that-never-panic) rather than removing the mark.
 - Never call `Html::trusted` on anything a user can influence.
 - Take input through typed extractors (`Form`, `Json`, `Path`, `Query`), and answer with the error they give.
+- Before you write a feature, look in [what the family can do](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md). Add a library for it if there is one.
 - Take the caller from `SignedIn`, never from the body or the path. Mark a route `public` only when strangers may call it.
 - Describe JSON with types that derive `Schema`, not with `Value`. Never edit the generated client, and never write `fetch` beside it.
 - Every handler that changes state is a POST, PUT, or DELETE in `web::routes!`, never a GET.

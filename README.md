@@ -102,11 +102,17 @@ And it stays easy to work in, for an agent or for you:
 
 - **Pages** rendered on the server into one buffer, or streamed a section at a time
 - **Updates without reloads** from HTML attributes, with a script of about 1.5 KB gzipped. Pages work without it, too
-- **Passkeys**: sign in with a face, fingerprint, or PIN. No passwords to store
-- **Forms, cookies, and signed sessions** that keep nothing on the server
-- **JSON routes and WebSockets**, typed on both sides through the generated TypeScript client
+- **Forms, cookies, and JSON routes**, checked against your types
 - **Islands**: web components for the parts that need real JavaScript, with integrity hashes
 - **Assets** with hashed names, gzip, `ETag`, and long caching, prepared once at the start
+
+And what you add when you need it, so that a site carries only what it uses:
+
+- **[Signed sessions](https://github.com/jtrefry/rattle-session)** that keep nothing on the server
+- **[Passkeys](https://github.com/jtrefry/rattle-passkey)**: sign in with a face, fingerprint, or PIN. No passwords to store
+- **[WebSockets](https://github.com/jtrefry/rattle-websocket)** with messages of your own types
+- **[A TypeScript client](https://github.com/jtrefry/rattle-typescript)** made from your routes, typed on both sides
+- **[Rate limits](https://github.com/jtrefry/rattle-rate-limit)** for each caller
 
 ## Seen in the wild: a multiplayer 3D game
 
@@ -128,7 +134,7 @@ Rattle builds on x86-64 Linux. You need `git`, `curl`, and [Bazelisk](https://gi
 mkdir rattle-dev && cd rattle-dev
 git clone https://github.com/anthropics/rattle
 git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
-for name in base html http json crypto axum gzip web; do git clone https://github.com/jtrefry/rattle-$name; done
+for name in base html http json crypto axum gzip session typescript web; do git clone https://github.com/jtrefry/rattle-$name; done
 
 # A prebuilt compiler, so you need not bootstrap it
 mkdir -p rattle/rattle/build
@@ -169,7 +175,7 @@ should be able to call it, and list those routes for me at the end.
 
 This framework is built from small libraries, each with one job, so that an app carries only what it uses. [rattle-framework](https://github.com/jtrefry/rattle-framework) has the goals, [every library](https://github.com/jtrefry/rattle-framework/blob/main/docs/dependencies.md) and how they fit together, and [what you can use today](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md). The showcase is [Rattle Trail](https://github.com/jtrefry/rattle-trail), a multiplayer 3D game: [play it now](https://rattletrail.com).
 
-[Goals and progress](docs/goals.md): 10 of 10 done. To work on Rattle Web itself, start with [AGENTS.md](AGENTS.md), and test with `bazel test //...`, `scripts/test_runtime.sh`, and `scripts/test_client.sh`.
+[Goals and progress](docs/goals.md): 10 of 10 done. To work on Rattle Web itself, start with [AGENTS.md](AGENTS.md), and test with `bazel test //...` and `scripts/test_runtime.sh`.
 
 The snake at the top is Auroraborn, one of the rare ones to be found in [Rattle Trail](https://github.com/jtrefry/rattle-trail).
 
