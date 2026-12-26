@@ -49,7 +49,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-http
-          ref: d49624954609e9a668f23069cb09950cac179e1b
+          ref: f9262eba91baecdd5adcbc53d101ec3714897628
           path: rattle-http
 
       - name: Check out rattle-json
@@ -70,7 +70,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: jtrefry/rattle-axum
-          ref: 8c8c67cda1a1712fb0697208a31a03f4dcbc4dc9
+          ref: a55dccd6034a3af19180c35e84243f93d29ae9a6
           path: rattle-axum
 
       - name: Check out rattle-gzip
