@@ -1,4 +1,3 @@
-// Copyright 2026 James Trefry
 // SPDX-License-Identifier: MIT
 
 // Prints the signed answer that src/passkey.rt's tests check. The private key

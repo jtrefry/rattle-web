@@ -1,5 +1,4 @@
 #!/bin/bash
-# Copyright 2026 James Trefry
 # SPDX-License-Identifier: MIT
 #
 # Test the browser runtime in jsdom. Needs Node 20 or later.

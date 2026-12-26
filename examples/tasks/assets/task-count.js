@@ -1,4 +1,4 @@
-// Copyright 2026 James Trefry. MIT License.
+// SPDX-License-Identifier: MIT
 // An island: shows how many tasks are done as a meter.
 customElements.define("task-count", class extends HTMLElement {
   connectedCallback() {

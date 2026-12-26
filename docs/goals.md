@@ -13,12 +13,9 @@
 - [x] 9. Islands
 - [x] 10. Guide and release
 
-## Rules
+The goals that all the repos share are in [rattle-framework](https://github.com/jtrefry/rattle-framework/blob/main/docs/goals.md). This page is the progress of this one.
 
-- **Small.** Build a feature only when an app needs it. Put it in the library that owns it: cookies go in `rattle-http`, extractors in `rattle-axum`, page types here. Leave out anything a proxy or the browser already does well.
-- **Fast by design.** Every goal should be as fast and lean as it can be, even before there are benchmarks. Write each response once, with few copies and few allocations. Stream where the page has slow parts. Ship the least JavaScript that works. Prefer work done at build time to work done per request.
-- **Secure by default.** The safe path is the easy path. An unsafe choice needs a named, searchable call.
-- **AI friendly.** One way to do each thing, typed at every boundary, with errors that say how to fix the problem.
+Write each response once, with few copies and few allocations. Stream where a page has slow parts. Ship the least JavaScript that works, and leave out what a browser or a proxy already does well.
 
 ## 1. `Html` type and components
 

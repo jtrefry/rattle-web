@@ -1,4 +1,4 @@
-/* Copyright 2026 James Trefry. MIT License. */
+/* SPDX-License-Identifier: MIT */
 body { font: 16px/1.5 system-ui, sans-serif; max-width: 36rem; margin: 2rem auto; padding: 0 1rem; }
 li.done span { text-decoration: line-through; color: #666; }
 li button { margin-left: 0.5rem; }

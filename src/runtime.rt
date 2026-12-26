@@ -1,4 +1,3 @@
-// Copyright 2026 James Trefry
 // SPDX-License-Identifier: MIT
 
 //! The browser runtime: the only script a page needs.
@@ -29,7 +28,7 @@ impl Assets {
 /// without a full reload, prefetches them on hover, animates with View
 /// Transitions, and writes HTML only through a Trusted Types policy.
 /// `scripts/test_runtime.sh` tests it in jsdom.
-pub const RUNTIME_JS: &str = r#"// rattle.js. Copyright 2026 James Trefry. MIT License.
+pub const RUNTIME_JS: &str = r#"// rattle.js. MIT License.
 (() => {
   "use strict";
   const types = window.trustedTypes;
