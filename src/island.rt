@@ -4,9 +4,9 @@
 //! life, loaded as same-origin modules pinned by Subresource Integrity.
 
 use axum::json::{self, ToJson};
+use html::Html;
 
 use crate::assets::Assets;
-use crate::html::Html;
 
 impl Assets {
     /// A `<script type="module">` tag for the asset `name`, with its hashed
@@ -24,7 +24,8 @@ impl Assets {
     }
 }
 
-impl Html {
+/// Adds [`Islands::island`] to [`Html`].
+pub trait Islands {
     /// A custom element `tag`, such as `task-chart`, with `props` as JSON in
     /// `data-props` and `body` rendered inside it.
     ///
@@ -33,7 +34,14 @@ impl Html {
     /// component reads `JSON.parse(this.dataset.props)` once it is defined.
     /// A `tag` that is not a valid custom element name (lowercase, starting
     /// with a letter, with a `-`) is written as a `div` instead.
-    pub fn island<P, F>(&mut self, tag: &'static str, props: &P, body: F) -> &mut Html
+    fn island<P, F>(&mut self, tag: &'static str, props: &P, body: F) -> &mut Html
+    where
+        P: ToJson,
+        F: FnOnce(&mut Html);
+}
+
+impl Islands for Html {
+    fn island<P, F>(&mut self, tag: &'static str, props: &P, body: F) -> &mut Html
     where
         P: ToJson,
         F: FnOnce(&mut Html),
@@ -64,33 +72,10 @@ fn is_custom_element_name(name: &str) -> bool {
         && !RESERVED.contains(&name)
 }
 
-/// Standard base64 with padding.
-pub(crate) fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3).saturating_mul(4));
-    for chunk in bytes.chunks(3) {
-        let at = |index: usize| u32::from(chunk.get(index).copied().unwrap_or(0));
-        let triple = at(0) << 16 | at(1) << 8 | at(2);
-        for (index, digit) in [triple >> 18, triple >> 12, triple >> 6, triple].into_iter().enumerate() {
-            let letter = ALPHABET.get((digit & 63) as usize).copied().unwrap_or(b'=');
-            out.push(if index <= chunk.len() { char::from(letter) } else { '=' });
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::json::Value;
-
-    #[test]
-    fn base64_matches_rfc_4648() {
-        let cases = [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")];
-        for (plain, encoded) in cases {
-            assert_eq!(base64(plain.as_bytes()), encoded);
-        }
-    }
 
     #[test]
     fn scripts_carry_subresource_integrity() {

@@ -5,8 +5,8 @@ What the library offers. [GUIDE.md](../GUIDE.md) builds an app with it, step by 
 ## Public API
 
 - `routes!`: the table of routes. It refuses cross-site posts, sends the security headers with every response, and does not build with a route that neither starts with `SignedIn` nor says `public`. The app's state implements `Site`, whose `headers` changes some of the headers.
-- `Html`, with `text`, `number`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` attributes are left out.
-- `IntoResponse` for `Html`, with `text/html`.
+- `Html`, with `text`, `number`, `element`, `element_text`, `void`, `append`, `doctype`, and `Html::trusted` for markup the program vouches for. Text and attribute values are always escaped, tags always balance, URL attributes refuse schemes other than `http`, `https`, and `mailto`, and `on*` and `srcdoc` attributes are left out. Escaping does not make `script` and `style` safe, so put nothing from a request there. `Html` is in [rattle-html](https://github.com/jtrefry/rattle-html), so an email can use it too.
+- `Page(html)`: a page as an answer, with `text/html`.
 - `HtmlStream`, the extractor for a page sent section by section.
 - `PAGE_HEADERS`, and `CONTENT_SECURITY_POLICY`.
 - `Assets`, with `new`, `load_dir`, `load_live`, `add`, `path`, `get`, `respond`, and `respond_plain`. `load_live` is for a developer's machine: files are read again for each request, and `path` gives plain names.
@@ -15,7 +15,7 @@ What the library offers. [GUIDE.md](../GUIDE.md) builds an app with it, step by 
 - `SignedIn`, the extractor for the caller's account, from the `Accounts` trait on the app's state.
 - `typescript::<App>()`: a TypeScript client made from the routes' own types. It has a type for each JSON type, `api("PUT /me/username", {username})`, whose last argument holds the values for the path and the query, and `connect("/ws", hear)`, and it checks every answer and message as it arrives.
 - `redirect(path)`: `303 See Other` to a path on this site only.
-- `Assets::script(name)`: a module script tag with Subresource Integrity. `Html::island(tag, &props, body)`: a Web Component with JSON props and a fallback.
+- `Assets::script(name)`: a module script tag with Subresource Integrity. `html.island(tag, &props, body)`, from the trait `web::Islands`: a Web Component with JSON props and a fallback.
 - `Assets::add_runtime` adds `rattle.js`; `is_fragment(&headers)` tells a fragment request from a page.
 
 ### Forms and sessions
@@ -35,7 +35,7 @@ fn login(State(app): State<App>, Form(login): Form<Login>) -> Result<With<Respon
     Ok(with(redirect("/")).cookie(app.sessions.start(&user.id)))
 }
 
-fn home(State(app): State<App>, cookies: Cookies) -> Html {
+fn home(State(app): State<App>, cookies: Cookies) -> Page {
     let user = app.sessions.read(&cookies);
     // ...
 }
@@ -77,7 +77,7 @@ fn task_row(page: &mut Html, task: &Task) {
     });
 }
 
-fn tasks(State(app): State<App>) -> Html {
+fn tasks(State(app): State<App>) -> Page {
     let mut page = Html::new();
     page.doctype().element("html", &[("lang", "en")], |html| {
         html.element("head", &[], |head| {
@@ -89,7 +89,7 @@ fn tasks(State(app): State<App>) -> Html {
             }
         });
     });
-    page
+    Page(page)
 }
 
 fn asset(State(app): State<App>, Path(file): Path<String>, headers: HeaderMap) -> Response {

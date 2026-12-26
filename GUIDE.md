@@ -52,7 +52,7 @@ Check: `bazel build //:tasks` reaches the compiler, and fails only because `src/
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use axum::{ServeConfig, State};
-use web::{Html, Site};
+use web::{Html, Page, Site};
 
 #[derive(Clone)]
 struct App {}
@@ -64,7 +64,7 @@ web::routes! { App {
     GET "/" public => home,
 } }
 
-fn home(State(_app): State<App>) -> Html {
+fn home(State(_app): State<App>) -> Page {
     let mut page = Html::new();
     page.doctype().element("html", &[("lang", "en")], |html| {
         html.element("head", &[], |head| {
@@ -74,7 +74,7 @@ fn home(State(_app): State<App>) -> Html {
             body.element_text("h1", &[], "Tasks");
         });
     });
-    page
+    Page(page)
 }
 
 fn main() -> ExitCode {
@@ -82,7 +82,7 @@ fn main() -> ExitCode {
 }
 ```
 
-`Html` escapes every text and attribute value, drops `on*` attributes, and turns `javascript:` and other unsafe URLs into `about:invalid`. There is no way to write raw markup except `Html::trusted`, so a search for `trusted` finds every place that needs review. `web::routes!` sends every response with the security headers: a strict Content Security Policy, `nosniff`, `X-Frame-Options: DENY`, and others.
+`Html` is markup, and `Page(...)` sends it as the answer. `Html` escapes every text and attribute value, drops `on*` and `srcdoc` attributes, and turns `javascript:` and other unsafe URLs into `about:invalid`. There is no way to write raw markup except `Html::trusted`, so a search for `trusted` finds every place that needs review. Put nothing from a request inside `script` or `style`: browsers do not read those as text. `web::routes!` sends every response with the security headers: a strict Content Security Policy, `nosniff`, `X-Frame-Options: DENY`, and others.
 
 `web::routes!` is the list of routes, with a comment on each to say what it is for. It refuses cross-site posts with `403`. That is the CSRF protection, so forms need no hidden tokens. A route must say `public` or start with a signed-in caller (step 8), or the build fails.
 
@@ -209,7 +209,7 @@ Give the form `("data-target", "#tasks"), ("data-swap", "outer")`. The runtime n
 ```rust
 fn changed(app: &App, headers: &HeaderMap) -> Response {
     if is_fragment(headers) {
-        task_list(&app.tasks.lock()).into_response()
+        Page(task_list(&app.tasks.lock())).into_response()
     } else {
         redirect("/")
     }
@@ -241,7 +241,7 @@ fn sign_in(State(app): State<App>, Form(form): Form<SignIn>) -> With<Response> {
     with(redirect("/")).cookie(app.sessions.start(&name))
 }
 
-fn home(State(app): State<App>, cookies: Cookies) -> Html {
+fn home(State(app): State<App>, cookies: Cookies) -> Page {
     let name = app.sessions.read(&cookies); // None, or Some(name)
     // ...
 }
@@ -271,6 +271,8 @@ customElements.define("task-count", class extends HTMLElement {
 ```
 
 ```rust
+use web::Islands;
+
 #[derive(ToJson)]
 struct Counts {
     open: usize,

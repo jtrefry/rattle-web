@@ -73,7 +73,7 @@ mod tests {
     use axum::http::{HeaderMap, Method, Request, Uri, Version};
     use axum::{with, With};
 
-    use crate::Html;
+    use crate::{Html, Page};
 
     struct Own;
 
@@ -83,8 +83,8 @@ mod tests {
         }
     }
 
-    fn page() -> With<Html> {
-        with(Html::new()).header("X-Frame-Options", "ALLOWALL").header("Cache-Control", "no-cache")
+    fn page() -> With<Page> {
+        with(Page(Html::new())).header("X-Frame-Options", "ALLOWALL").header("Cache-Control", "no-cache")
     }
 
     fn save() -> &'static str {

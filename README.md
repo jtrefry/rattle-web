@@ -42,7 +42,7 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 
 use axum::{Path, ServeConfig};
-use web::{Html, Site};
+use web::{Html, Page, Site};
 
 #[derive(Clone)]
 struct App {}
@@ -54,7 +54,7 @@ web::routes! { App {
     GET "/hello/{name}" public => hello,
 } }
 
-fn hello(Path(name): Path<String>) -> Html {
+fn hello(Path(name): Path<String>) -> Page {
     let mut page = Html::new();
     page.doctype().element("html", &[("lang", "en")], |html| {
         html.element("head", &[], |head| {
@@ -64,7 +64,7 @@ fn hello(Path(name): Path<String>) -> Html {
             body.element_text("h1", &[], &format!("Hello, {name}!"));
         });
     });
-    page
+    Page(page)
 }
 
 fn main() -> ExitCode {
@@ -128,7 +128,7 @@ Rattle builds on x86-64 Linux. You need `git`, `curl`, and [Bazelisk](https://gi
 mkdir rattle-dev && cd rattle-dev
 git clone https://github.com/anthropics/rattle
 git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
-for name in http json crypto axum gzip web; do git clone https://github.com/jtrefry/rattle-$name; done
+for name in base html http json crypto axum gzip web; do git clone https://github.com/jtrefry/rattle-$name; done
 
 # A prebuilt compiler, so you need not bootstrap it
 mkdir -p rattle/rattle/build

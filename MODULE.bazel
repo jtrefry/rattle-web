@@ -37,3 +37,15 @@ local_path_override(
     module_name = "rattle_gzip",
     path = "../rattle-gzip",
 )
+
+bazel_dep(name = "rattle_base")
+local_path_override(
+    module_name = "rattle_base",
+    path = "../rattle-base",
+)
+
+bazel_dep(name = "rattle_html")
+local_path_override(
+    module_name = "rattle_html",
+    path = "../rattle-html",
+)

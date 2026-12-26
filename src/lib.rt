@@ -4,8 +4,8 @@
 //!
 //! Build markup with [`Html`]: text and attribute values are always escaped,
 //! tags always balance, and a page renders into one buffer. Components are
-//! plain functions that write into a `&mut Html`. Return an [`Html`] from a
-//! handler to send it as a page, and list the handlers in [`routes!`], which
+//! plain functions that write into a `&mut Html`. Return a [`Page`] from a
+//! handler to send one, and list the handlers in [`routes!`], which
 //! adds strict security headers and checks who calls. [`HtmlStream`] sends a
 //! page section by section. [`Assets`] serves static files under
 //! content-hashed names, gzipped once at startup.
@@ -17,7 +17,6 @@
 
 mod assets;
 mod headers;
-mod html;
 mod island;
 mod passkey;
 mod response;
@@ -31,8 +30,9 @@ pub use assets::{Asset, Assets};
 pub use axum;
 pub use headers::{guard, Site, CONTENT_SECURITY_POLICY, PAGE_HEADERS};
 pub use html::{escape_attribute, escape_text, Html};
+pub use island::Islands;
 pub use passkey::{Passkey, PasskeyError, Passkeys};
-pub use response::redirect;
+pub use response::{redirect, Page};
 pub use runtime::{is_fragment, RUNTIME_JS, RUNTIME_NAME};
 pub use session::{Sessions, MIN_KEY_BYTES};
 pub use signed_in::{Accounts, SignedIn};

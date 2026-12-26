@@ -13,6 +13,7 @@ Use Rattle Web for websites and web apps. For a JSON API with API keys and a sto
 - "an_earlier_route_takes_its_requests" means that an earlier route in the table hides a later one.
 - Set `const_eval = True` on every Bazel target that uses `routes!`.
 - Rattle is a research preview, for x86-64 Linux, with no TLS. Say so to the user before they deploy anything.
+- A handler that shows a page returns `Page(html)`. `Html` alone is a part of a page, and no answer. `html.island(...)` needs `use web::Islands`.
 - Handlers are plain functions of extractors. The routes are one `web::routes!` table. Take the caller from `SignedIn`, which must be the first argument, and never from the body or the path.
 - Write `public` on a route only when strangers may call it.
 - Never call `Html::trusted` on anything a user can influence. A change of state is a POST, PUT, or DELETE, never a GET.
