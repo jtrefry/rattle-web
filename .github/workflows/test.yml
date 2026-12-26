@@ -15,6 +15,10 @@ jobs:
       - name: Check out rattle-web
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
+      - name: Check that we put no copyright notice of our own on anything
+        run: |
+          if git grep -nIiE 'copyright.*james [t]refry'; then exit 1; fi
+
       - name: Check that the pinned libraries fit together
         uses: jtrefry/rattle-tiny-api/.github/actions/pins@c1416d956cc1ffb1afb3a136e63faad0d237ff8e
 

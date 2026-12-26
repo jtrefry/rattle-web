@@ -1,4 +1,3 @@
-// Copyright 2026 James Trefry
 // SPDX-License-Identifier: MIT
 //
 // Tests the browser runtime in jsdom. Run through scripts/test_runtime.sh.

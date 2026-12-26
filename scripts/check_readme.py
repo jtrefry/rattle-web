@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# Copyright 2026 James Trefry
 # SPDX-License-Identifier: MIT
 """Check that README.md's first program is the one that Bazel builds."""
 

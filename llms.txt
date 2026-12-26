@@ -19,6 +19,7 @@ Use Rattle Web for websites and web apps. For a JSON API with API keys and a sto
 
 ## Docs
 
+- [What the whole family can do](https://raw.githubusercontent.com/jtrefry/rattle-framework/main/docs/features.md): look here before you write something yourself
 - [Guide](https://raw.githubusercontent.com/jtrefry/rattle-web/main/GUIDE.md): build a task list with sign-in, in steps that each end in a check. Start here.
 - [Reference](https://raw.githubusercontent.com/jtrefry/rattle-web/main/docs/reference.md): the public API, forms, sessions, passkeys, and the browser runtime
 - [README](https://raw.githubusercontent.com/jtrefry/rattle-web/main/README.md): what it is, setup, and limits
