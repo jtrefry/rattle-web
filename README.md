@@ -113,6 +113,7 @@ Everything else is a separate library, so your app contains only what it uses:
 | A TypeScript client for your own routes | [rattle-typescript](https://github.com/jtrefry/rattle-typescript) |
 | A limit on how many requests someone can make | [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit) |
 | Saving data | [rattle-store](https://github.com/jtrefry/rattle-store) |
+| File uploads | [rattle-upload](https://github.com/jtrefry/rattle-upload) |
 | Email | [rattle-email](https://github.com/jtrefry/rattle-email) |
 
 [All features](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md) are listed in rattle-framework.
