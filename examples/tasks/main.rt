@@ -196,3 +196,6 @@ fn run() -> Result<(), String> {
     let port = env::var("PORT").ok().and_then(|port| port.parse().ok()).unwrap_or(3000);
     axum::run(app, SocketAddr::from(([127, 0, 0, 1], port)), ServeConfig::new()).map_err(|error| error.to_string())
 }
+
+#[cfg(test)]
+mod tests;

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://rattletrail.com"><b>Play the showcase</b></a> · <a href="#try-it">Try it</a> · <a href="GUIDE.md">Build an app in 9 steps</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a>
+  <a href="https://rattletrail.com"><b>Play the showcase</b></a> · <a href="#start-an-app">Start an app</a> · <a href="GUIDE.md">Build an app in 9 steps</a> · <a href="docs/reference.md">Reference</a> · <a href="llms.txt">For AI agents</a>
 </p>
 
 ---
@@ -126,9 +126,21 @@ And what you add when you need it, so that a site carries only what it uses:
 
 When the proof was switched on for the whole game, 13 functions needed a change. The rest was ordinary code that already passed.
 
-## Try it
+## Start an app
 
-Rattle builds on x86-64 Linux. You need `git`, `curl`, and [Bazelisk](https://github.com/bazelbuild/bazelisk) installed as `bazel`. The compiler and the libraries sit side by side in one folder:
+On x86-64 Linux, with `git`, `python3`, and [Bazelisk](https://github.com/bazelbuild/bazelisk) installed as `bazel`:
+
+```sh
+git clone https://github.com/jtrefry/rattle-framework
+python3 rattle-framework/scripts/app.py new my-app --web
+cd my-app && bazel test //...
+```
+
+That is a small site that works, with its tests and CI. [The guide](GUIDE.md) goes on from there, and [start an app](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md) says how to add sign-in, records and the rest.
+
+## Work on Rattle Web itself
+
+The compiler and the libraries sit side by side in one folder:
 
 ```sh
 mkdir rattle-dev && cd rattle-dev
@@ -153,14 +165,15 @@ The first build also checks the proofs of the standard library and every library
 
 ## Give it to your AI
 
-Paste this into Claude Code, Cursor, or any coding agent, on a machine set up as above:
+Paste this into Claude Code, Cursor, or any coding agent, on x86-64 Linux with `git`, `python3` and `bazel`:
 
 ```text
-Build me [your idea] with Rattle Web, in a new folder beside rattle-web.
-First read ../rattle-web/llms.txt, then follow ../rattle-web/GUIDE.md.
-Keep #![never_panics] at the top. When the build refuses something, fix the
-code, and never remove the check. Mark a route `public` only if a stranger
-should be able to call it, and list those routes for me at the end.
+Build me [your idea] with Rattle Web, on this x86-64 Linux machine. First read
+https://raw.githubusercontent.com/jtrefry/rattle-web/main/llms.txt and the
+guide that it links to, and start the app with the script named there. Keep
+#![never_panics] at the top. When the build refuses something, fix the code,
+and never remove the check. Mark a route `public` only if a stranger should be
+able to call it, and list those routes for me at the end.
 ```
 
 ## Read this before you ship

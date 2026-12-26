@@ -6,48 +6,22 @@ It is written for people and AI agents alike. Every step ends in a command whose
 
 ## 0. Set up
 
-Rattle builds on x86-64 Linux. Clone the compiler and the libraries side by side:
+You need x86-64 Linux, `git`, `python3`, and [Bazelisk](https://github.com/bazelbuild/bazelisk) installed as `bazel`. This makes a folder with a small site that works, and fetches the compiler and the libraries into it:
 
-```
-rattle/            the compiler, built as its README says
-rattle-base/
-rattle-html/
-rattle-http/
-rattle-json/
-rattle-crypto/
-rattle-gzip/
-rattle-axum/
-rattle-session/    signed session cookies, from step 6
-rattle-web/
-my-app/            your app
+```sh
+git clone https://github.com/jtrefry/rattle-framework
+python3 rattle-framework/scripts/app.py new tasks --web
+cd tasks
+bazel test //...
 ```
 
-`my-app/MODULE.bazel` declares each library as `rattle-web/MODULE.bazel` does: a `bazel_dep` and a `local_path_override` with a relative path such as `../rattle-web`. Add `rattle_web` the same way. Rattle has no crate registry, so pin each clone to a release tag or commit. Copy `rattle-web/proofs/Lib.antt` to `my-app/proofs/Lib.antt`: with it, the compiler proves ordinary code by itself.
+The first build also checks the proofs of Rattle's own library, which takes 10 minutes or more. Later builds reuse them. [Start an app](https://github.com/jtrefry/rattle-framework/blob/main/docs/start.md) says what is in the folder, and how to work without the script.
 
-`my-app/BUILD.bazel`:
-
-```python
-load("@rattle//bazel:rules.bzl", "rattle_binary")
-
-rattle_binary(
-    name = "tasks",
-    const_eval = True,
-    root = "src/main.rt",
-    srcs = ["src/main.rt"],
-    deps = [
-        "@rattle//library/std",
-        "@rattle_axum//:axum",
-        "@rattle_http//:http",
-        "@rattle_json//:json",
-        "@rattle_session//:session",
-        "@rattle_web//:web",
-    ],
-)
-```
-
-Check: `bazel build //:tasks` reaches the compiler, and fails only because `src/main.rt` does not exist yet.
+Check: the test passes.
 
 ## 1. A page
+
+Put this in `src/main.rt`:
 
 ```rust
 #![dialect(Rust)]
@@ -84,13 +58,50 @@ fn home(State(_app): State<App>) -> Page {
 fn main() -> ExitCode {
     axum::exit(axum::run(App {}, SocketAddr::from(([127, 0, 0, 1], 3000)), ServeConfig::new()))
 }
+
+#[cfg(test)]
+mod tests;
 ```
+
+And its test in `src/tests.rt`. `axum::call` answers a request with no network:
+
+```rust
+use axum::http::{HeaderMap, Method, Request, Response, Uri, Version};
+
+use crate::App;
+
+fn app() -> App {
+    App {}
+}
+
+fn send(app: &App, method: Method, path: &str, headers: &[(&str, &str)], form: &str) -> Response {
+    let mut all = HeaderMap::new();
+    all.insert("Content-Type", "application/x-www-form-urlencoded");
+    for (name, value) in headers {
+        all.insert(*name, *value);
+    }
+    axum::call(app, &Request::new(method, Uri::parse(path).unwrap(), Version::Http11, all, form.as_bytes().to_vec()))
+}
+
+fn page(app: &App, headers: &[(&str, &str)]) -> String {
+    let response = send(app, Method::Get, "/", headers, "");
+    assert_eq!(response.status().as_u16(), 200);
+    String::from_utf8(response.body().to_vec()).unwrap()
+}
+
+#[test]
+fn the_page_has_a_heading() {
+    assert!(page(&app(), &[]).contains("<h1>Tasks</h1>"));
+}
+```
+
+When `App` gets a new field in a later step, give it a value in `app()` too.
 
 `Html` is markup, and `Page(...)` sends it as the answer. `Html` escapes every text and attribute value, drops `on*` and `srcdoc` attributes, and turns `javascript:` and other unsafe URLs into `about:invalid`. There is no way to write raw markup except `Html::trusted`, so a search for `trusted` finds every place that needs review. Put nothing from a request inside `script` or `style`: browsers do not read those as text. `web::routes!` sends every response with the security headers: a strict Content Security Policy, `nosniff`, `X-Frame-Options: DENY`, and others.
 
 `web::routes!` is the list of routes, with a comment on each to say what it is for. It refuses cross-site posts with `403`. That is the CSRF protection, so forms need no hidden tokens. A route must say `public` or start with a signed-in caller (step 8), or the build fails.
 
-Check: `bazel run //:tasks`, then `curl -i http://127.0.0.1:3000/` shows `200`, the `Content-Security-Policy` header, and the page.
+Check: `bazel test //...` passes. After `bazel run //:tasks`, `curl -i http://127.0.0.1:3000/` shows `200`, the `Content-Security-Policy` header, and the page.
 
 ## 2. Code that never panics
 
@@ -141,7 +152,7 @@ fn task_list(tasks: &[Task]) -> Html {
 }
 ```
 
-In `home`, add the list with `body.append(&task_list(&app.tasks.lock()))`. A real app keeps its data in a database; `rattle-postgres` has a client, and `rattle-tiny-api` shows a store behind a trait.
+In `home`, add the list with `body.append(&task_list(&app.tasks.lock()))`. A real app keeps its data with [rattle-store](https://github.com/jtrefry/rattle-store), in files or in PostgreSQL.
 
 ## 4. Forms
 
@@ -183,7 +194,26 @@ body.element("form", &[("method", "post"), ("action", "/tasks")], |form| {
     POST "/tasks" public => add,
 ```
 
-Check: the form adds tasks in a browser with JavaScript turned off. `curl -X POST -H 'Origin: https://evil.test' -d title=x http://127.0.0.1:3000/tasks` answers `403`.
+Test what a stranger might send, not only what the form does:
+
+```rust
+#[test]
+fn a_task_is_added_and_escaped() {
+    let app = app();
+    assert_eq!(send(&app, Method::Post, "/tasks", &[], "title=%3Cb%3E+milk").status().as_u16(), 303);
+    assert!(page(&app, &[]).contains("&lt;b&gt; milk"));
+    assert_eq!(send(&app, Method::Post, "/tasks", &[], "title=+").status().as_u16(), 400);
+}
+
+#[test]
+fn another_site_cannot_add_one() {
+    let app = app();
+    assert_eq!(send(&app, Method::Post, "/tasks", &[("Origin", "https://evil.test")], "title=x").status().as_u16(), 403);
+    assert!(app.tasks.lock().is_empty());
+}
+```
+
+Check: both tests pass, and the form adds tasks in a browser with JavaScript turned off. [`examples/tasks/tests.rt`](examples/tasks/tests.rt) has the tests of the finished app.
 
 ## 5. Updates without reloads
 
@@ -228,7 +258,11 @@ Check: adding and toggling no longer reload the page, and they still work with J
 
 ## 6. Sign-in with sessions
 
-A session holds one short value, such as a user name or id, in a signed cookie. The server stores nothing. Sessions are a library of their own, [rattle-session](https://github.com/jtrefry/rattle-session), so a site without sign-in does not carry them.
+A session holds one short value, such as a user name or id, in a signed cookie. The server stores nothing. Sessions are a library of their own, [rattle-session](https://github.com/jtrefry/rattle-session), so a site without sign-in does not carry them. Add it:
+
+```sh
+python3 libs/rattle-framework/scripts/app.py add session
+```
 
 ```rust
 use session::Sessions;
@@ -274,7 +308,10 @@ customElements.define("task-count", class extends HTMLElement {
 });
 ```
 
+The props are JSON, so add that library with `app.py add json`:
+
 ```rust
+use json::ToJson;
 use web::Islands;
 
 #[derive(ToJson)]
@@ -341,7 +378,7 @@ web::routes! { App {
 
 A route that does not say `public` needs a handler that starts with `SignedIn`, or the build fails: its arguments don't implement `StartsWithCaller`.
 
-**Print the client, and commit it.** [rattle-typescript](https://github.com/jtrefry/rattle-typescript) writes it. Add it as you added `rattle-session`. In `main`, before the server listens:
+**Print the client, and commit it.** [rattle-typescript](https://github.com/jtrefry/rattle-typescript) writes it. Add it as you added sessions: `app.py add typescript`. In `main`, before the server listens:
 
 ```rust
 if axum::argument(1).as_deref() == Some("typescript") {
@@ -371,7 +408,7 @@ Check: write the client again in CI and run `git diff --exit-code src/api.ts`, t
 - **TLS.** Rattle has none yet. Put the app behind a proxy or load balancer that terminates HTTPS, such as Caddy, nginx, or a cloud load balancer, and bind the app to `127.0.0.1` or a private network.
 - **Keys.** Give `TASKS_SESSION_KEY` from a secret store.
 - **Restarts.** No code in the app panics, but running out of memory still ends the process. Run it under something that restarts it, such as systemd with `Restart=always` or a container platform.
-- **Data.** The example keeps tasks in memory. Use a database for anything real.
+- **Data.** The example keeps tasks in memory. For anything real, use [rattle-store](https://github.com/jtrefry/rattle-store), which keeps records in files or in PostgreSQL.
 
 ## Rules for agents
 

@@ -20,7 +20,7 @@ jobs:
           if git grep -nIiE 'copyright.*james [t]refry'; then exit 1; fi
 
       - name: Check that the pinned libraries fit together
-        uses: jtrefry/rattle-tiny-api/.github/actions/pins@c1416d956cc1ffb1afb3a136e63faad0d237ff8e
+        uses: jtrefry/rattle-framework/.github/actions/pins@295af04d1500ba4bba3a16e4051ab2480696a82b
 
       - name: Check out Rattle
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -30,7 +30,7 @@ jobs:
           path: rattle-src
 
       # Libraries are pinned to commits on their main branches. Move them all
-      # together with ../rattle-tiny-api/scripts/pins.py update.
+      # together with ../rattle-framework/scripts/pins.py update.
       - name: Check out rattle-base
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
