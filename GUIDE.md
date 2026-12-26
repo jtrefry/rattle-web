@@ -175,7 +175,7 @@ fn task_list(tasks: &[Task]) -> Html {
 
 In `home`, add the list with `body.append(&task_list(&app.tasks.lock()))`.
 
-This keeps the tasks in memory, so they are gone when the program stops. A real app would save them with [rattle-store](https://github.com/jtrefry/rattle-store), in files or in PostgreSQL.
+This keeps the tasks in memory, so they are gone when the program stops. A real app would save them with [rattle-framework-store](https://github.com/jtrefry/rattle-framework-store), in files or in PostgreSQL.
 
 ## 4. Forms
 
@@ -291,7 +291,7 @@ You can also put `("data-boost", "")` on `<body>`. Links within your site then l
 
 A session remembers who is signed in. The server sends the browser a signed cookie that contains a short value, such as a user name. It cannot be changed without the server's key, so the server does not have to store anything.
 
-Sessions are a separate library, [rattle-session](https://github.com/jtrefry/rattle-session). Add it:
+Sessions are a separate library, [rattle-framework-session](https://github.com/jtrefry/rattle-framework-session). Add it:
 
 ```sh
 python3 libs/rattle-framework/scripts/app.py add session
@@ -438,7 +438,7 @@ If a route has values in its path or query, they come last: `api("GET /lists/{li
 
 TypeScript checks the route, its values, the body, and how you use the answer. In the browser, each answer is checked again when it arrives. If the server refuses a request, you get an `ApiError` with the server's message, which you can show to the user.
 
-**Live messages** work in the same way, with [rattle-websocket](https://github.com/jtrefry/rattle-websocket). Describe both directions with enums that derive `Schema`, and take a `WebSocketUpgrade<ToServer, ToBrowser>` argument. In the browser, call `connect("/ws", hear)`.
+**Live messages** work in the same way, with [rattle-framework-websocket](https://github.com/jtrefry/rattle-framework-websocket). Describe both directions with enums that derive `Schema`, and take a `WebSocketUpgrade<ToServer, ToBrowser>` argument. In the browser, call `connect("/ws", hear)`.
 
 **Check:** in CI, generate the client again and run `git diff --exit-code src/api.ts`. Then run `tsc` with `strict`. If someone changes only the server or only the browser code, the build now fails.
 
@@ -447,7 +447,7 @@ TypeScript checks the route, its values, the body, and how you use the answer. I
 - **HTTPS:** Rattle does not support TLS yet. Put a proxy in front of your app, such as Caddy, nginx or a cloud load balancer. Let the app listen on `127.0.0.1` or on a private network only.
 - **Keys:** read `TASKS_SESSION_KEY` from a secret store.
 - **Restarts:** your code cannot panic, but the program still stops if it runs out of memory. Use something that restarts it, such as systemd with `Restart=always`, or a container platform.
-- **Data:** save your data with [rattle-store](https://github.com/jtrefry/rattle-store). This example keeps it in memory.
+- **Data:** save your data with [rattle-framework-store](https://github.com/jtrefry/rattle-framework-store). This example keeps it in memory.
 
 ## Rules for AI agents
 

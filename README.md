@@ -33,7 +33,7 @@ This framework lets the compiler and the framework itself take care of them:
 
 When the build fails, your agent reads the error, fixes the code, and tries again. You can spend your review on what the app does.
 
-Building a JSON API for other programs? Use [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api). Both frameworks use the same small libraries, and one app can use both.
+Building a JSON API for other programs? Use [rattle-framework-api](https://github.com/jtrefry/rattle-framework-api). Both frameworks use the same small libraries, and one app can use both.
 
 ## A complete app
 
@@ -107,14 +107,14 @@ Everything else is a separate library, so your app contains only what it uses:
 
 | You need | Add |
 |---|---|
-| Signed-in users | [rattle-session](https://github.com/jtrefry/rattle-session) |
-| Sign-in with a fingerprint, a face scan or a security key | [rattle-passkey](https://github.com/jtrefry/rattle-passkey) |
-| Live updates | [rattle-websocket](https://github.com/jtrefry/rattle-websocket) |
-| A TypeScript client for your own routes | [rattle-typescript](https://github.com/jtrefry/rattle-typescript) |
-| A limit on how many requests someone can make | [rattle-rate-limit](https://github.com/jtrefry/rattle-rate-limit) |
-| Saving data | [rattle-store](https://github.com/jtrefry/rattle-store) |
-| File uploads | [rattle-upload](https://github.com/jtrefry/rattle-upload) |
-| Email | [rattle-email](https://github.com/jtrefry/rattle-email) |
+| Signed-in users | [rattle-framework-session](https://github.com/jtrefry/rattle-framework-session) |
+| Sign-in with a fingerprint, a face scan or a security key | [rattle-framework-passkey](https://github.com/jtrefry/rattle-framework-passkey) |
+| Live updates | [rattle-framework-websocket](https://github.com/jtrefry/rattle-framework-websocket) |
+| A TypeScript client for your own routes | [rattle-framework-typescript](https://github.com/jtrefry/rattle-framework-typescript) |
+| A limit on how many requests someone can make | [rattle-framework-rate-limit](https://github.com/jtrefry/rattle-framework-rate-limit) |
+| Saving data | [rattle-framework-store](https://github.com/jtrefry/rattle-framework-store) |
+| File uploads | [rattle-framework-upload](https://github.com/jtrefry/rattle-framework-upload) |
+| Email | [rattle-framework-email](https://github.com/jtrefry/rattle-framework-email) |
 
 [All features](https://github.com/jtrefry/rattle-framework/blob/main/docs/features.md) are listed in rattle-framework.
 
@@ -138,7 +138,7 @@ Give this to Claude Code, Cursor, or another coding agent on the same machine:
 
 ```text
 Build me [your idea] with Rattle Web, on this x86-64 Linux machine. First read
-https://raw.githubusercontent.com/jtrefry/rattle-web/main/llms.txt and the
+https://raw.githubusercontent.com/jtrefry/rattle-framework-web/main/llms.txt and the
 guide that it links to, and start the app with the script named there. Keep
 #![never_panics] at the top. When the build refuses something, fix the code,
 and never remove the check. Mark a route `public` only if a stranger should be
@@ -153,11 +153,11 @@ Put the compiler and the libraries next to each other in one folder:
 mkdir rattle-dev && cd rattle-dev
 git clone https://github.com/anthropics/rattle
 git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
-for name in base html http json crypto axum gzip session typescript web; do git clone https://github.com/jtrefry/rattle-$name; done
+for name in base html http json crypto axum gzip session typescript web; do git clone https://github.com/jtrefry/rattle-framework-$name; done
 
 # Download the compiler, so that you do not have to build it
 mkdir -p rattle/rattle/build
-curl -fsSL -o rattle/rattle/build/rattle https://github.com/jtrefry/rattle-tiny-api/releases/download/rattle-3237c14/rattle
+curl -fsSL -o rattle/rattle/build/rattle https://github.com/jtrefry/rattle-framework-api/releases/download/rattle-3237c14/rattle
 echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle/rattle/build/rattle" | sha256sum -c
 chmod +x rattle/rattle/build/rattle
 ```
@@ -165,14 +165,14 @@ chmod +x rattle/rattle/build/rattle
 Then run the example, and open <http://127.0.0.1:3000/hello/you>:
 
 ```sh
-cd rattle-web && bazel run //:hello
+cd rattle-framework-web && bazel run //:hello
 ```
 
 ## See it in a real game
 
 [![A hiker on a forest path at a coiled golden rattlesnake, with a red ring that shows how far it can bite.](https://raw.githubusercontent.com/jtrefry/rattle-trail/main/docs/images/trail.jpg)](https://rattletrail.com)
 
-**[Play Rattle Trail now](https://rattletrail.com)**, free in your browser. It is a multiplayer 3D game that was written by AI with this framework and [rattle-tiny-api](https://github.com/jtrefry/rattle-tiny-api), and [its code](https://github.com/jtrefry/rattle-trail) is open.
+**[Play Rattle Trail now](https://rattletrail.com)**, free in your browser. It is a multiplayer 3D game that was written by AI with this framework and [rattle-framework-api](https://github.com/jtrefry/rattle-framework-api), and [its code](https://github.com/jtrefry/rattle-trail) is open.
 
 - Players sign in with passkeys and share a live world over WebSockets.
 - Both of its servers are proven never to panic. When we turned the proof on for the whole game, only 13 functions had to be changed.

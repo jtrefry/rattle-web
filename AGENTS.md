@@ -5,7 +5,7 @@
 - Develop on the Linux VM. Build and run there.
 - Work on a branch. Commit and push only when asked.
 - One change at a time. Leave a working framework.
-- Put a feature in the library that owns it: HTTP pieces in `rattle-http`, extractors in `rattle-axum`, page types here.
+- Put a feature in the library that owns it: HTTP pieces in `rattle-framework-http`, extractors in `rattle-framework-axum`, page types here.
 - Keep it fast: write each response into one buffer, copy as little as possible, and do expensive work once when the app starts, not on every request.
 - Be secure by default. If an app can turn a protection off, the function that does it has a name that makes the risk obvious, such as `Html::trusted`.
 - Keep the library and the examples proved, and never able to panic. Only the test modules go unproved: they are named in `unproved_tests`, and the test rule alone says `proved = False`.

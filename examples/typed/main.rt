@@ -63,7 +63,7 @@ fn health() -> &'static str {
 }
 
 /// Anybody may take any name here. A real app checks a passkey, with
-/// `rattle-passkey`.
+/// `rattle-framework-passkey`.
 fn sign_in(State(app): State<App>, Json(who): Json<Name>) -> Result<With<Json<Name>>, HttpError> {
     if who.name.is_empty() || who.name.len() > 40 {
         return Err(HttpError::bad_request("A name has 1 to 40 letters."));

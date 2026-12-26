@@ -11,54 +11,54 @@ local_path_override(
 bazel_dep(name = "rattle_framework_http")
 local_path_override(
     module_name = "rattle_framework_http",
-    path = "../rattle-http",
+    path = "../rattle-framework-http",
 )
 
 bazel_dep(name = "rattle_framework_json")
 local_path_override(
     module_name = "rattle_framework_json",
-    path = "../rattle-json",
+    path = "../rattle-framework-json",
 )
 
 bazel_dep(name = "rattle_framework_crypto")
 local_path_override(
     module_name = "rattle_framework_crypto",
-    path = "../rattle-crypto",
+    path = "../rattle-framework-crypto",
 )
 
 bazel_dep(name = "rattle_framework_axum")
 local_path_override(
     module_name = "rattle_framework_axum",
-    path = "../rattle-axum",
+    path = "../rattle-framework-axum",
 )
 
 bazel_dep(name = "rattle_framework_gzip")
 local_path_override(
     module_name = "rattle_framework_gzip",
-    path = "../rattle-gzip",
+    path = "../rattle-framework-gzip",
 )
 
 bazel_dep(name = "rattle_framework_base")
 local_path_override(
     module_name = "rattle_framework_base",
-    path = "../rattle-base",
+    path = "../rattle-framework-base",
 )
 
 bazel_dep(name = "rattle_framework_html")
 local_path_override(
     module_name = "rattle_framework_html",
-    path = "../rattle-html",
+    path = "../rattle-framework-html",
 )
 
 # Only the examples use these, so an app without them need not have them.
 bazel_dep(name = "rattle_framework_session", dev_dependency = True)
 local_path_override(
     module_name = "rattle_framework_session",
-    path = "../rattle-session",
+    path = "../rattle-framework-session",
 )
 
 bazel_dep(name = "rattle_framework_typescript", dev_dependency = True)
 local_path_override(
     module_name = "rattle_framework_typescript",
-    path = "../rattle-typescript",
+    path = "../rattle-framework-typescript",
 )

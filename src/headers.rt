@@ -47,7 +47,7 @@ pub fn guard<A: Site>(app: &A, call: &mut Call) -> Option<Response> {
 /// [`axum::routes!`](axum::routes), where:
 ///
 /// - A route that is not `public` has a handler that starts with
-///   [`Caller`](axum::Caller), such as `SignedIn` of `rattle-session`.
+///   [`Caller`](axum::Caller), such as `SignedIn` of `rattle-framework-session`.
 /// - Every response gets [`PAGE_HEADERS`], as changed by [`Site::headers`].
 ///
 /// ```rust
